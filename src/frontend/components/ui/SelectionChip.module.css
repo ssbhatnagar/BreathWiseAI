@@ -1,0 +1,42 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 40px;
+  padding: 0.5rem 0.95rem;
+  border-radius: var(--radius-full);
+  background-color: var(--color-surface-high);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--color-on-surface-variant);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease;
+  max-width: 100%;
+}
+
+.chip:hover:not(:disabled) {
+  background-color: var(--color-surface-highest);
+  color: var(--color-on-surface);
+}
+
+.selected {
+  background-color: var(--color-secondary-container);
+  border-color: var(--color-primary-container);
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+
+.chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-primary);
+  flex-shrink: 0;
+}

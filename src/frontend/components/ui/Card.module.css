@@ -1,0 +1,46 @@
+.card {
+  border-radius: var(--radius-lg);
+  width: 100%;
+  min-width: 0;
+}
+
+.tonal {
+  background-color: var(--color-surface-container);
+  border: var(--border-subtle);
+}
+
+.elevated {
+  background-color: var(--color-surface-high);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: var(--shadow-card);
+}
+
+.glass {
+  background-color: rgba(22, 29, 29, 0.78);
+  border: var(--border-glass);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--shadow-card);
+}
+
+.subtle {
+  background-color: var(--color-surface-low);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.paddingSm {
+  padding: var(--space-md);
+}
+
+.paddingMd {
+  padding: var(--space-lg);
+}
+
+.paddingLg {
+  padding: var(--space-lg);
+}
+
+@media (min-width: 768px) {
+  .paddingLg {
+    padding: var(--space-xl);
+  }
+}
