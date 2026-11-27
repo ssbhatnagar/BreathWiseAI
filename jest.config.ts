@@ -24,6 +24,9 @@ const config: Config = {
   collectCoverageFrom: [
     "src/**/*.{ts,tsx}",
     "!src/**/*.d.ts",
+    "!src/backend/types/air-quality.ts",
+    "!src/shared/types/api.ts",
+    "!src/shared/types/common.ts",
   ],
   coverageReporters: ["text", "lcov"],
   coverageThreshold: {

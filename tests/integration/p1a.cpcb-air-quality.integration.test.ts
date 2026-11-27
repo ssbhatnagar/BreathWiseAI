@@ -11,6 +11,19 @@ import {
 
 describe("P1-A Mocked CPCB Provider ↔ Air-Quality Service Integration", () => {
   const delhiCoords = { latitude: 28.6139, longitude: 77.209 };
+  const originalApiKey = process.env.DATA_GOV_IN_API_KEY;
+
+  beforeEach(() => {
+    process.env.DATA_GOV_IN_API_KEY = "test-only-cpcb-key";
+  });
+
+  afterEach(() => {
+    if (originalApiKey === undefined) {
+      delete process.env.DATA_GOV_IN_API_KEY;
+    } else {
+      process.env.DATA_GOV_IN_API_KEY = originalApiKey;
+    }
+  });
 
   function makeServiceOptions(mockFetch: jest.Mock) {
     return {

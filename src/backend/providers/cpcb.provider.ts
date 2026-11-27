@@ -9,7 +9,7 @@ import { AppError, ValidationError } from "@/shared/utils/errors";
 
 const CPCB_RESOURCE_URL =
   "https://api.data.gov.in/resource/3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69";
-const DEFAULT_CPCB_LIMIT = 100;
+const DEFAULT_CPCB_LIMIT = 500;
 const MAX_CPCB_LIMIT = 1000;
 const DEFAULT_CPCB_OFFSET = 0;
 const DEFAULT_CPCB_TIMEOUT_MS = 8000;
@@ -38,7 +38,11 @@ function readTrimmedString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function parseCoordinate(value: unknown, min: number, max: number): number | null {
+function parseBoundedNumber(
+  value: unknown,
+  min: number,
+  max: number
+): number | null {
   if (typeof value === "number") {
     return Number.isFinite(value) && value >= min && value <= max ? value : null;
   }
@@ -84,9 +88,47 @@ function parsePollutantId(raw: unknown): PollutantId | null {
     : null;
 }
 
+const CPCB_IST_DATETIME_PATTERN =
+  /^(\d{2})-(\d{2})-(\d{4})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/;
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+
+function parseCpcbIstTimestamp(raw: string): string | null {
+  const match = CPCB_IST_DATETIME_PATTERN.exec(raw);
+  if (!match) {
+    return null;
+  }
+
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
+
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+
+  const istUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  const check = new Date(istUtcMs);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return new Date(istUtcMs - IST_OFFSET_MS).toISOString();
+}
+
 function parseIsoTimestamp(raw: string): string | null {
   if (raw.length === 0) {
     return null;
+  }
+  const cpcbIstIso = parseCpcbIstTimestamp(raw);
+  if (cpcbIstIso !== null) {
+    return cpcbIstIso;
   }
   const timestampMs = Date.parse(raw);
   return Number.isNaN(timestampMs) ? null : new Date(timestampMs).toISOString();
@@ -96,9 +138,15 @@ function buildPollutantReading(
   record: Record<string, unknown>,
   pollutantId: PollutantId
 ): NormalizedPollutantReading {
-  const avgParsed = parseMeasurementValue(record.pollutant_avg);
-  const minParsed = parseMeasurementValue(record.pollutant_min);
-  const maxParsed = parseMeasurementValue(record.pollutant_max);
+  const avgParsed = parseMeasurementValue(
+    record.avg_value ?? record.pollutant_avg
+  );
+  const minParsed = parseMeasurementValue(
+    record.min_value ?? record.pollutant_min
+  );
+  const maxParsed = parseMeasurementValue(
+    record.max_value ?? record.pollutant_max
+  );
   const rawUnit = readTrimmedString(record.pollutant_unit);
 
   return {
@@ -132,8 +180,8 @@ export function parseCpcbResponse(rawPayload: unknown): CpcbStationSnapshot[] {
 
     const stationName = readTrimmedString(item.station);
     const pollutantId = parsePollutantId(item.pollutant_id);
-    const latitude = parseCoordinate(item.latitude, -90, 90);
-    const longitude = parseCoordinate(item.longitude, -180, 180);
+    const latitude = parseBoundedNumber(item.latitude, -90, 90);
+    const longitude = parseBoundedNumber(item.longitude, -180, 180);
 
     if (
       stationName.length === 0 ||
@@ -144,6 +192,7 @@ export function parseCpcbResponse(rawPayload: unknown): CpcbStationSnapshot[] {
       continue;
     }
 
+    const parsedOfficialAqi = parseBoundedNumber(item.aqi, 0, 500);
     const stationKey = `${stationName}::${latitude}::${longitude}`;
     let snapshot = stationsByKey.get(stationKey);
 
@@ -158,10 +207,12 @@ export function parseCpcbResponse(rawPayload: unknown): CpcbStationSnapshot[] {
         longitude,
         lastUpdateRaw,
         lastUpdateIso: parseIsoTimestamp(lastUpdateRaw),
-        officialAqi: null,
+        officialAqi: parsedOfficialAqi,
         pollutants: [],
       };
       stationsByKey.set(stationKey, snapshot);
+    } else if (snapshot.officialAqi == null && parsedOfficialAqi !== null) {
+      snapshot.officialAqi = parsedOfficialAqi;
     }
 
     snapshot.pollutants.push(buildPollutantReading(item, pollutantId));

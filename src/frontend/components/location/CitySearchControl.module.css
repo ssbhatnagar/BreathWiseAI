@@ -1,0 +1,89 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.title {
+  margin: 0;
+  color: var(--color-on-surface);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--color-on-surface-variant);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.comboboxWrapper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.listbox {
+  margin: 0;
+  padding: var(--space-xs);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background-color: var(--color-surface-high);
+  border: var(--border-glass);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--color-on-surface);
+  transition: background-color 0.12s ease;
+}
+
+.option:hover,
+.optionActive {
+  background-color: var(--color-secondary-container);
+  color: var(--color-primary);
+  outline: 2px solid var(--color-primary-container);
+  outline-offset: -2px;
+}
+
+.optionTitle {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.optionMeta {
+  font-size: 0.8125rem;
+  color: var(--color-on-surface-variant);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.liveCount {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-on-surface-variant);
+}

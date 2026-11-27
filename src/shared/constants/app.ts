@@ -10,6 +10,11 @@ export const FOUNDATION_VERSION = "0.1.0";
 export const ROUTES = {
   HOME: "/",
   HEALTH_API: "/api/health",
+  LOCATION_REVERSE_GEOCODE_API: "/api/location/reverse-geocode",
+  LOCATION_AUTOSUGGEST_API: "/api/location/autosuggest",
+  LOCATION_MANUAL_GEOCODE_API: "/api/location/manual-geocode",
+  AIR_QUALITY_OUTDOOR_API: "/api/air-quality/outdoor",
+  ONBOARDING_LOCATION: "/onboarding/location",
 } as const;
 
 export const HTTP_STATUS = {

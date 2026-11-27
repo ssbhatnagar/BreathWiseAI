@@ -276,4 +276,142 @@ describe("P1-A Section A: CPCB Provider & Parser", () => {
       fetchCpcbObservations({ fetchImpl: mockNetworkError })
     ).rejects.toMatchObject({ code: "CPCB_UPSTREAM_ERROR", statusCode: 502 });
   });
+
+  it("parses optional official AQI (0-500) cleanly while rejecting malformed or out-of-range values as null", () => {
+    const payload = {
+      records: [
+        {
+          ...MOCK_CPCB_API_RESPONSE.records[0],
+          station: "Station Valid Number",
+          aqi: 242,
+        },
+        {
+          ...MOCK_CPCB_API_RESPONSE.records[0],
+          station: "Station Boundary Zero",
+          aqi: 0,
+        },
+        {
+          ...MOCK_CPCB_API_RESPONSE.records[0],
+          station: "Station Boundary Max String",
+          aqi: " 500 ",
+        },
+        {
+          ...MOCK_CPCB_API_RESPONSE.records[0],
+          station: "Station Multi Record Official",
+          aqi: undefined,
+        },
+        {
+          ...MOCK_CPCB_API_RESPONSE.records[1],
+          station: "Station Multi Record Official",
+          aqi: "185",
+        },
+        {
+          ...MOCK_CPCB_API_RESPONSE.records[0],
+          station: "Station Out Of Range High",
+          aqi: "501",
+        },
+        {
+          ...MOCK_CPCB_API_RESPONSE.records[0],
+          station: "Station Negative",
+          aqi: -1,
+        },
+        {
+          ...MOCK_CPCB_API_RESPONSE.records[0],
+          station: "Station Malformed",
+          aqi: "NA",
+        },
+        {
+          ...MOCK_CPCB_API_RESPONSE.records[0],
+          station: "Station Empty",
+          aqi: "   ",
+        },
+      ],
+    };
+
+    const stations = parseCpcbResponse(payload);
+    const byName = new Map(stations.map((s) => [s.station, s]));
+
+    expect(byName.get("Station Valid Number")?.officialAqi).toBe(242);
+    expect(byName.get("Station Valid Number")?.pollutants[0].valueSemantic).toBe(
+      "unverified_provider_snapshot"
+    );
+    expect(byName.get("Station Boundary Zero")?.officialAqi).toBe(0);
+    expect(byName.get("Station Boundary Max String")?.officialAqi).toBe(500);
+    expect(byName.get("Station Multi Record Official")?.officialAqi).toBe(185);
+    expect(byName.get("Station Out Of Range High")?.officialAqi).toBeNull();
+    expect(byName.get("Station Negative")?.officialAqi).toBeNull();
+    expect(byName.get("Station Malformed")?.officialAqi).toBeNull();
+    expect(byName.get("Station Empty")?.officialAqi).toBeNull();
+  });
+
+  it("parses live data.gov.in avg_value/min_value/max_value fields and DD-MM-YYYY HH:mm:ss IST timestamps, and uses limit=500 default", async () => {
+    const liveFormatPayload = {
+      records: [
+        {
+          country: "India",
+          state: "Delhi",
+          city: "Delhi",
+          station: "Sirifort, Delhi - CPCB",
+          last_update: "27-11-2026 12:00:00",
+          latitude: "28.5504249",
+          longitude: "77.2159377",
+          pollutant_id: "PM2.5",
+          min_value: "77",
+          max_value: "378",
+          avg_value: "235",
+        },
+        {
+          country: "India",
+          state: "Delhi",
+          city: "Delhi",
+          station: "Invalid Date Station, Delhi",
+          last_update: "31-02-2026 12:00:00",
+          latitude: "28.6",
+          longitude: "77.2",
+          pollutant_id: "PM10",
+          min_value: "50",
+          max_value: "120",
+          avg_value: "80",
+        },
+        {
+          country: "India",
+          state: "Delhi",
+          city: "Delhi",
+          station: "Invalid Month Station, Delhi",
+          last_update: "27-13-2026 12:00",
+          latitude: "28.61",
+          longitude: "77.21",
+          pollutant_id: "NO2",
+          min_value: "20",
+          max_value: "40",
+          avg_value: "30",
+        },
+      ],
+    };
+
+    const mockFetch = jest
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify(liveFormatPayload), { status: 200 }));
+
+    const stations = await fetchCpcbObservations({ fetchImpl: mockFetch });
+    const [calledUrl] = mockFetch.mock.calls[0] as [string];
+    expect(new URL(calledUrl).searchParams.get("limit")).toBe("500");
+
+    expect(stations).toHaveLength(3);
+    expect(stations[0]).toMatchObject({
+      station: "Sirifort, Delhi - CPCB",
+      lastUpdateIso: "2026-11-27T06:30:00.000Z",
+    });
+    expect(stations[0].pollutants[0]).toMatchObject({
+      pollutantId: "PM2.5",
+      value: 235,
+      min: 77,
+      max: 378,
+      unit: null,
+      status: "available",
+      valueSemantic: "unverified_provider_snapshot",
+    });
+    expect(stations[1].lastUpdateIso).toBeNull();
+    expect(stations[2].lastUpdateIso).toBeNull();
+  });
 });

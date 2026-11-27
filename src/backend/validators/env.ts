@@ -54,3 +54,31 @@ export function getServerEnv(
     appName: trimmedAppName,
   };
 }
+
+/**
+ * Reads the server-only Mappls REST key cleanly without throwing or exposing env values.
+ */
+export function getMapplsRestKey(
+  envSource: Record<string, string | undefined> = process.env
+): string | null {
+  const rawKey = envSource.MAPPLS_REST_KEY;
+  if (typeof rawKey !== "string") {
+    return null;
+  }
+  const trimmed = rawKey.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Reads the server-only GeoNames username cleanly without throwing or exposing env values.
+ */
+export function getGeoNamesUsername(
+  envSource: Record<string, string | undefined> = process.env
+): string | null {
+  const raw = envSource.GEONAMES_USERNAME;
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}

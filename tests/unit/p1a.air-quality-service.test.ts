@@ -164,4 +164,207 @@ describe("P1-A Section E: Air-Quality Service & Response Contract", () => {
     expect(sensitiveResult.aqi).toBe(baseResult.aqi);
     expect(sensitiveResult.aqiMethod).toBe(baseResult.aqiMethod);
   });
+
+  it("validates coordinates before invoking the provider", async () => {
+    const spyProvider = { fetchCpcbObservations: jest.fn() };
+
+    await expect(
+      getAirQualityContext({
+        latitude: Number.NaN,
+        longitude: 77.209,
+        provider: spyProvider,
+      })
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      statusCode: 400,
+    });
+    expect(spyProvider.fetchCpcbObservations).not.toHaveBeenCalled();
+
+    await expect(
+      getAirQualityContext({
+        latitude: 28.6139,
+        longitude: 181,
+        provider: spyProvider,
+      })
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      statusCode: 400,
+    });
+    expect(spyProvider.fetchCpcbObservations).not.toHaveBeenCalled();
+  });
+
+  it("preserves station summary and pollutant readings when freshness is UNAVAILABLE (> 3h, future, missing, or ambiguous)", async () => {
+    const expiredStation = createSyntheticStationSnapshot({
+      officialAqi: 215,
+      lastUpdateIso: "2026-11-26T06:00:00.000Z", // 4h before FIXED_NOW
+    });
+
+    const result = await getAirQualityContext({
+      ...coords,
+      now: () => FIXED_NOW,
+      provider: {
+        fetchCpcbObservations: jest.fn().mockResolvedValue([expiredStation]),
+      },
+    });
+
+    expect(result).toMatchObject({
+      status: "unavailable",
+      freshness: "UNAVAILABLE",
+      aqi: null,
+      aqiCategory: null,
+      aqiStatus: "UNAVAILABLE",
+      aqiMethod: null,
+      dominantPollutant: null,
+      source: "CPCB (data.gov.in)",
+    });
+    expect(result.station?.name).toBe(expiredStation.station);
+    expect(result.station?.observedAt).toBe("2026-11-26T06:00:00.000Z");
+    expect(result.pollutants).toHaveLength(3);
+    expect(result.reason).toBeTruthy();
+
+    const timezoneLessStation = createSyntheticStationSnapshot({
+      officialAqi: 120,
+      lastUpdateRaw: "2026-11-26T09:00:00",
+      lastUpdateIso: null,
+    });
+    const tzResult = await getAirQualityContext({
+      ...coords,
+      now: () => FIXED_NOW,
+      provider: {
+        fetchCpcbObservations: jest.fn().mockResolvedValue([timezoneLessStation]),
+      },
+    });
+    expect(tzResult.status).toBe("unavailable");
+    expect(tzResult.freshness).toBe("UNAVAILABLE");
+    expect(tzResult.aqi).toBeNull();
+    expect(tzResult.station?.name).toBe(timezoneLessStation.station);
+    expect(tzResult.pollutants).toHaveLength(3);
+  });
+
+  it("forwards subIndices and severeThresholdPollutants metadata when available from AqiResolution", async () => {
+    const severeStation = createSyntheticStationSnapshot({
+      officialAqi: null,
+      pollutants: [
+        {
+          ...createSyntheticStationSnapshot().pollutants[0],
+          value: 260, // above CPCB open-ended Severe threshold (250+)
+        },
+        createSyntheticStationSnapshot().pollutants[1],
+        createSyntheticStationSnapshot().pollutants[2],
+      ],
+    });
+
+    const severeResult = await getAirQualityContext({
+      ...coords,
+      now: () => FIXED_NOW,
+      provider: {
+        fetchCpcbObservations: jest.fn().mockResolvedValue([severeStation]),
+      },
+    });
+
+    expect(severeResult).toMatchObject({
+      status: "fresh",
+      freshness: "FRESH",
+      aqi: null,
+      aqiCategory: "Severe",
+      aqiStatus: "SEVERE_THRESHOLD_EXCEEDED",
+      aqiMethod: null,
+      dominantPollutant: "PM2.5",
+      severeThresholdPollutants: ["PM2.5"],
+      subIndices: {
+        PM10: 100,
+        NO2: 50,
+      },
+    });
+    expect(severeResult.pollutants).toHaveLength(3);
+
+    const calcStation = createSyntheticStationSnapshot({ officialAqi: null });
+    const calcResult = await getAirQualityContext({
+      ...coords,
+      now: () => FIXED_NOW,
+      provider: {
+        fetchCpcbObservations: jest.fn().mockResolvedValue([calcStation]),
+      },
+    });
+    expect(calcResult.subIndices).toEqual({
+      "PM2.5": 75,
+      PM10: 100,
+      NO2: 50,
+    });
+    expect(calcResult.severeThresholdPollutants).toBeUndefined();
+  });
+
+  it("normalizes optional city/state filters and wraps unexpected provider failures safely", async () => {
+    const station = createSyntheticStationSnapshot({ officialAqi: 120 });
+    const fetchMock = jest.fn().mockResolvedValue([station]);
+
+    await getAirQualityContext({
+      ...coords,
+      city: "  Delhi  ",
+      state: "   ",
+      now: () => FIXED_NOW,
+      provider: { fetchCpcbObservations: fetchMock },
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith({ city: "Delhi" });
+
+    await expect(
+      getAirQualityContext({
+        ...coords,
+        now: () => FIXED_NOW,
+        provider: {
+          fetchCpcbObservations: jest
+            .fn()
+            .mockRejectedValue(new Error("Unexpected socket drop")),
+        },
+      })
+    ).rejects.toMatchObject({
+      code: "CPCB_UPSTREAM_ERROR",
+      statusCode: 502,
+    });
+  });
+
+  it("uses the default CPCB provider cleanly when no custom provider port is injected", async () => {
+    const originalApiKey = process.env.DATA_GOV_IN_API_KEY;
+    delete process.env.DATA_GOV_IN_API_KEY;
+
+    try {
+      await expect(getAirQualityContext(coords)).rejects.toMatchObject({
+        code: "CPCB_CONFIG_ERROR",
+        statusCode: 500,
+      });
+    } finally {
+      if (originalApiKey === undefined) {
+        delete process.env.DATA_GOV_IN_API_KEY;
+      } else {
+        process.env.DATA_GOV_IN_API_KEY = originalApiKey;
+      }
+    }
+  });
+
+  it("falls back to state-level CPCB query when reverse-geocoded city+state returns no eligible station (e.g. New Delhi vs Delhi)", async () => {
+    const delhiStation = createSyntheticStationSnapshot({
+      station: "Mandir Marg, Delhi - DPCC",
+      city: "Delhi",
+      state: "Delhi",
+      officialAqi: null,
+    });
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([delhiStation]);
+
+    const result = await getAirQualityContext({
+      ...coords,
+      city: "New Delhi",
+      state: "Delhi",
+      now: () => FIXED_NOW,
+      provider: { fetchCpcbObservations: fetchMock },
+    });
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, { city: "New Delhi", state: "Delhi" });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, { state: "Delhi" });
+    expect(result.status).toBe("fresh");
+    expect(result.station?.name).toBe("Mandir Marg, Delhi - DPCC");
+  });
 });

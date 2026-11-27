@@ -1,0 +1,22 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.referenceNote {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-on-surface-variant);
+}
+
+.attribution {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--color-outline);
+}
+
+.attributionLink {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
