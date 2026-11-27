@@ -1,6 +1,14 @@
 "use client";
 
-import { useState, useSyncExternalStore, type KeyboardEvent, type ReactElement } from "react";
+import Link from "next/link";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
+import { AtmosphericBackdropHero } from "@/frontend/components/layout";
 import {
   useLocationSelection,
   type LocationOrigin,
@@ -11,8 +19,13 @@ import {
   type OutdoorAqiUiStatus,
   type UseOutdoorAirQualityOptions,
 } from "@/frontend/hooks/useOutdoorAirQuality";
+import {
+  useOnboardingVisualDraft,
+  writeOnboardingVisualLocation,
+} from "@/frontend/services/onboarding-context.client";
 import type { AirQualityResponse, NormalizedPollutantReading } from "@/shared/types/api";
 import type { CitySearchCandidate, UserLocation } from "@/shared/types/location";
+import { formatDistanceKm } from "@/shared/utils/distance";
 import styles from "./LocationOnboardingView.module.css";
 
 export interface LocationOnboardingViewProps {
@@ -228,7 +241,8 @@ function renderOutdoorAqiBody(params: {
               {data.station.city}, {data.station.state}
             </span>
             <span className={styles.distanceHighlight}>
-              {distanceLabel}: <strong>{data.station.distanceKm} km</strong>
+              {distanceLabel}:{" "}
+              <strong>{formatDistanceKm(data.station.distanceKm)}</strong>
             </span>
           </div>
           {data.station.observedAt && (
@@ -310,6 +324,18 @@ export function LocationOnboardingView({
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [isDropdownDismissed, setIsDropdownDismissed] = useState(false);
   const [confirmedNote, setConfirmedNote] = useState<string | null>(null);
+  const visualDraft = useOnboardingVisualDraft();
+  const activeVisualLocation = selectedLocation ?? visualDraft.visualLocation;
+
+  useEffect(() => {
+    if (selectedLocation) {
+      writeOnboardingVisualLocation({
+        city: selectedLocation.city ?? null,
+        state: selectedLocation.state ?? null,
+        country: selectedLocation.country ?? null,
+      });
+    }
+  }, [selectedLocation]);
 
   const isBusyLocating =
     workflowStatus === "acquiring_gps" || workflowStatus === "resolving_city";
@@ -381,6 +407,13 @@ export function LocationOnboardingView({
       <div className={styles.container}>
         <header className={styles.topBar}>
           <div className={styles.brandGroup}>
+            <Link
+              href="/onboarding/welcome"
+              aria-label="Back to welcome"
+              className={`${styles.backWelcomeLink} ${styles.focusable}`}
+            >
+              <span aria-hidden="true">←</span>
+            </Link>
             <span className={styles.brandIcon} aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path
@@ -395,6 +428,7 @@ export function LocationOnboardingView({
           </div>
 
           <div className={styles.stepCluster} aria-label="Onboarding progress: Step 1 of 5">
+            <span className={styles.guidedTag}>GUIDED</span>
             <span className={styles.stepPillText}>Step 1 of 5</span>
             <span className={styles.stepTrack} aria-hidden="true">
               <span className={styles.stepDotActive} />
@@ -405,6 +439,24 @@ export function LocationOnboardingView({
             </span>
           </div>
         </header>
+
+        <AtmosphericBackdropHero
+          stage="location"
+          location={activeVisualLocation}
+          variant="hero"
+          size="compact"
+          eyebrow="Outdoor Baseline"
+          title={
+            activeVisualLocation?.city
+              ? `${activeVisualLocation.city} Horizon`
+              : "Indian Urban Context"
+          }
+          subtitle={
+            selectedLocation
+              ? "City-matched atmospheric visual layer synced with your active location."
+              : "Visual backdrop updates automatically once you choose GPS or an Indian city."
+          }
+        />
 
         <section className={styles.heroBlock}>
           <span className={styles.eyebrow}>Location &amp; Outdoor Air Quality</span>
@@ -659,9 +711,17 @@ export function LocationOnboardingView({
             </button>
 
             {confirmedNote && (
-              <p className={styles.alertBoxInfo} role="status">
-                <span>{confirmedNote}</span>
-              </p>
+              <div className={styles.confirmedStack}>
+                <p className={styles.alertBoxInfo} role="status">
+                  <span>{confirmedNote}</span>
+                </p>
+                <Link
+                  href="/onboarding/household"
+                  className={`${styles.nextStepLink} ${styles.focusable}`}
+                >
+                  Next: Household Profile (Step 2 of 5) →
+                </Link>
+              </div>
             )}
           </div>
         </main>

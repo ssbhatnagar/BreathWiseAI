@@ -264,12 +264,17 @@ test.describe("B6.6: Onboarding Location & Outdoor AQI E2E", () => {
     await expect(page.getByText(/Step 1 of 5/i)).toBeVisible();
 
     // 1. Explicit GPS click triggers metadata enrichment and ONLY ONE AQI lookup
-    await page.getByRole("button", { name: /Use Current GPS Location/i }).click();
+    const gpsButton = page.getByRole("button", {
+      name: /Use Current GPS Location/i,
+    });
+    await expect(gpsButton).toBeEnabled();
+    await gpsButton.click();
     await expect(page.getByText("Device GPS Location")).toBeVisible();
-    await expect(page.getByText("New Delhi, Delhi")).toBeVisible();
+    await expect(page.getByText("New Delhi, Delhi").first()).toBeVisible();
     await expect(page.getByText("162")).toBeVisible();
     await expect(page.getByText("Mandir Marg, Delhi - DPCC")).toBeVisible();
     await expect(page.getByText(/Distance from device GPS/i)).toBeVisible();
+    await expect(page.getByText("2.50 km")).toBeVisible();
     expect(gpsAqiCalls).toBe(1);
 
     await page.screenshot({

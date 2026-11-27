@@ -184,8 +184,11 @@ describe("B6.5: LocationOnboardingView (Stitch Screen 2 Responsive UI)", () => {
     expect(screen.getByText(/±20 m/i)).toBeInTheDocument();
     expect(screen.getByText("Mandir Marg, Delhi - DPCC")).toBeInTheDocument();
     expect(screen.getByText(/Distance from device GPS/i)).toBeInTheDocument();
-    expect(screen.getByText("2.5 km")).toBeInTheDocument();
+    expect(screen.getByText("2.50 km")).toBeInTheDocument();
     expect(screen.getByText("Moderately Polluted")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("atmospheric-backdrop-hero")
+    ).toHaveAttribute("data-landmark", "india-gate");
 
     const continueBtn = screen.getByRole("button", { name: /continue/i });
     expect(continueBtn).toBeEnabled();
