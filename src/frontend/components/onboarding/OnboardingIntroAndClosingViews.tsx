@@ -1,25 +1,31 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { AtmosphericBackdropHero } from "@/frontend/components/layout";
 import { ONBOARDING_SCREENS } from "@/frontend/constants/onboarding-flow";
-import { useOnboardingVisualDraft } from "@/frontend/services/onboarding-context.client";
+import {
+  confirmReviewedFields,
+  useOnboardingSession,
+  useOnboardingVisualDraft,
+  type OnboardingProfileFieldKey,
+} from "@/frontend/services/onboarding-context.client";
 import { OnboardingScreenLayout } from "./OnboardingScreenLayout";
 import styles from "./OnboardingViews.module.css";
 
 const WELCOME_PILLARS = [
   {
-    code: "P1",
+    code: "Pillar 1",
     title: "Low-Emission Daily Routines",
     description: "Personalized timing & outdoor path optimization.",
   },
   {
-    code: "P2",
+    code: "Pillar 2",
     title: "Indoor Air Quality Guidance",
     description: "Window seal alerts & natural filtration guidance.",
   },
   {
-    code: "P3",
+    code: "Pillar 3",
     title: "Environmental Sustainability Impact",
     description: "Lower commute emissions & shared clean-air habits.",
   },
@@ -27,17 +33,17 @@ const WELCOME_PILLARS = [
 
 const COMPLETION_PILLARS = [
   {
-    code: "P1",
+    code: "Pillar 1",
     title: "Low-Emission Routines",
     description: "Safest morning commute & walk windows grounded in outdoor telemetry.",
   },
   {
-    code: "P2",
+    code: "Pillar 2",
     title: "Indoor Protection",
     description: "Ventilation timing & indoor mitigation guidance aligned with your home.",
   },
   {
-    code: "P3",
+    code: "Pillar 3",
     title: "Sustainable Impact",
     description: "Community-conscious daily travel habits that help clear shared air.",
   },
@@ -109,20 +115,135 @@ export function OnboardingWelcomeView() {
  * Screen 6 — Stitch Personalization Review UI summary with explicit non-measurement clarity metaphor.
  */
 export function OnboardingReviewView() {
-  const draft = useOnboardingVisualDraft();
+  const session = useOnboardingSession();
+  const draft = session.draft;
+  const skippedSteps = session.skippedSteps;
+  const [summaryConfirmed, setSummaryConfirmed] = useState(false);
   const screen = ONBOARDING_SCREENS["screen-6-review"];
   const locationLabel = draft.visualLocation?.city
     ? [draft.visualLocation.city, draft.visualLocation.state]
         .filter(Boolean)
         .join(", ")
-    : "Indian City Fallback (configure on Step 1)";
+    : session.selectedLocation
+      ? "Precise GPS coordinates (active)"
+      : "Indian City Fallback (configure on Step 1)";
 
   const totalMembers =
     draft.childrenCount + draft.seniorsCount + draft.adultsCount;
 
+  const isEditedOrConfirmed = (field: OnboardingProfileFieldKey): boolean => {
+    const prov = session.fieldProvenance[field];
+    return prov === "user_modified" || prov === "user_confirmed";
+  };
+
+  const displayedReviewFields: OnboardingProfileFieldKey[] = [
+    ...(skippedSteps.includes("household")
+      ? ([] as OnboardingProfileFieldKey[])
+      : ([
+          "childrenCount",
+          "seniorsCount",
+          "adultsCount",
+          ...(isEditedOrConfirmed("sensitivities")
+            ? (["sensitivities"] as const)
+            : ([] as const)),
+        ] as const)),
+    ...(skippedSteps.includes("routine")
+      ? ([] as OnboardingProfileFieldKey[])
+      : ([
+          "commuteMode",
+          "departureWindow",
+          "workModality",
+          ...(isEditedOrConfirmed("outdoorHabit")
+            ? (["outdoorHabit"] as const)
+            : ([] as const)),
+        ] as const)),
+  ];
+
+  const editedHouseholdLabels: string[] = [];
+  if (isEditedOrConfirmed("childrenCount")) {
+    editedHouseholdLabels.push(`${draft.childrenCount} children`);
+  }
+  if (isEditedOrConfirmed("seniorsCount")) {
+    editedHouseholdLabels.push(`${draft.seniorsCount} seniors`);
+  }
+  if (isEditedOrConfirmed("adultsCount")) {
+    editedHouseholdLabels.push(`${draft.adultsCount} adults`);
+  }
+  if (isEditedOrConfirmed("sensitivities")) {
+    editedHouseholdLabels.push(
+      `Sensitivities: ${
+        draft.sensitivities.length > 0
+          ? draft.sensitivities.join(", ")
+          : "None selected"
+      }`
+    );
+  }
+
+  const householdDisplayedKeys: OnboardingProfileFieldKey[] = [
+    "childrenCount",
+    "seniorsCount",
+    "adultsCount",
+    "sensitivities",
+  ];
+  const householdConfirmedCount = householdDisplayedKeys.filter(isEditedOrConfirmed).length;
+
+  const editedRoutineLabels: string[] = [];
+  if (isEditedOrConfirmed("commuteMode")) {
+    editedRoutineLabels.push(draft.commuteMode);
+  }
+  if (isEditedOrConfirmed("departureWindow")) {
+    editedRoutineLabels.push(draft.departureWindow);
+  }
+  if (isEditedOrConfirmed("workModality")) {
+    editedRoutineLabels.push(draft.workModality);
+  }
+  if (isEditedOrConfirmed("outdoorHabit")) {
+    editedRoutineLabels.push(draft.outdoorHabit);
+  }
+
+  const routineDisplayedKeys: OnboardingProfileFieldKey[] = [
+    "commuteMode",
+    "departureWindow",
+    "workModality",
+    "outdoorHabit",
+  ];
+  const routineConfirmedCount = routineDisplayedKeys.filter(isEditedOrConfirmed).length;
+
+  const confirmedActiveKeys = displayedReviewFields.filter(isEditedOrConfirmed);
+
+  const homeDisplayedKeys: OnboardingProfileFieldKey[] = [
+    "homeType",
+    "ventilationPreference",
+    "purifierStatus",
+    "indoorEmissions",
+  ];
+  const editedHomeLabels: string[] = [];
+  if (isEditedOrConfirmed("homeType")) {
+    editedHomeLabels.push(draft.homeType);
+  }
+  if (isEditedOrConfirmed("ventilationPreference")) {
+    editedHomeLabels.push(draft.ventilationPreference);
+  }
+  if (isEditedOrConfirmed("purifierStatus")) {
+    editedHomeLabels.push(`Purifier: ${draft.purifierStatus}`);
+  }
+  if (isEditedOrConfirmed("indoorEmissions")) {
+    editedHomeLabels.push(
+      `Emissions: ${
+        draft.indoorEmissions.length > 0
+          ? draft.indoorEmissions.join(", ")
+          : "None selected"
+      }`
+    );
+  }
+  const homeConfirmedCount = homeDisplayedKeys.filter(isEditedOrConfirmed).length;
+
   const summaryRows = [
     {
       label: "Location & Station",
+      statusText: session.selectedLocation
+        ? "Confirmed location · Active in daily plan"
+        : "Default preview · Configure on Step 1",
       value: locationLabel,
       href: "/onboarding/location",
       action: "Edit",
@@ -130,26 +251,75 @@ export function OnboardingReviewView() {
     },
     {
       label: "Household & Health",
-      value: `${totalMembers} members (${draft.childrenCount} children, ${draft.seniorsCount} seniors, ${draft.adultsCount} adults)`,
+      statusText: skippedSteps.includes("household")
+        ? "Skipped · Excluded from daily plan"
+        : householdConfirmedCount === 0
+          ? "Default example · Excluded unless edited"
+          : householdConfirmedCount < householdDisplayedKeys.length
+            ? "Partially edited · Only edited items active"
+            : "Edited by you · Active in daily plan",
+      value: skippedSteps.includes("household")
+        ? "Skipped during setup (remains unknown for recommendations)"
+        : householdConfirmedCount > 0 &&
+            householdConfirmedCount < householdDisplayedKeys.length
+          ? `Edited: ${editedHouseholdLabels.join(", ")} · Untouched defaults excluded from daily plan`
+          : householdConfirmedCount === householdDisplayedKeys.length
+            ? `Edited: ${editedHouseholdLabels.join(", ")}`
+            : `${totalMembers} members (${draft.childrenCount} children, ${draft.seniorsCount} seniors, ${draft.adultsCount} adults)`,
       href: "/onboarding/household",
       action: "Edit",
       ariaLabel: "Edit household settings",
     },
     {
       label: "Home Environment",
-      value: `${draft.homeType} · ${draft.ventilationPreference} · ${draft.purifierStatus}`,
+      statusText: skippedSteps.includes("home")
+        ? "Skipped · Reserved for upcoming indoor guidance"
+        : homeConfirmedCount === 0
+          ? "Default example · Saved for upcoming indoor guidance (not used in today's plan)"
+          : homeConfirmedCount < homeDisplayedKeys.length
+            ? "Partially edited · Saved for upcoming indoor guidance (not used in today's plan)"
+            : "Edited by you · Saved for upcoming indoor guidance (not used in today's plan)",
+      value: skippedSteps.includes("home")
+        ? "Skipped during setup (remains unknown for recommendations)"
+        : homeConfirmedCount > 0 && homeConfirmedCount < homeDisplayedKeys.length
+          ? `Edited: ${editedHomeLabels.join(", ")} · Not used in today's daily plan`
+          : homeConfirmedCount === homeDisplayedKeys.length
+            ? `Edited: ${editedHomeLabels.join(", ")}`
+            : `${draft.homeType} · ${draft.ventilationPreference} · ${draft.purifierStatus}`,
       href: "/onboarding/home",
       action: "Edit",
       ariaLabel: "Edit home settings",
     },
     {
       label: "Daily Routine",
-      value: `${draft.commuteMode} · ${draft.departureWindow} · ${draft.workModality}`,
+      statusText: skippedSteps.includes("routine")
+        ? "Skipped · Excluded from daily plan"
+        : routineConfirmedCount === 0
+          ? "Default example · Excluded unless edited"
+          : routineConfirmedCount < routineDisplayedKeys.length
+            ? "Partially edited · Only edited items active"
+            : "Edited by you · Active in daily plan",
+      value: skippedSteps.includes("routine")
+        ? "Skipped during setup (remains unknown for recommendations)"
+        : routineConfirmedCount > 0 &&
+            routineConfirmedCount < routineDisplayedKeys.length
+          ? `Edited: ${editedRoutineLabels.join(", ")} · Untouched defaults excluded from daily plan`
+          : routineConfirmedCount === routineDisplayedKeys.length
+            ? `Edited: ${editedRoutineLabels.join(", ")}`
+            : `${draft.commuteMode} · ${draft.departureWindow} · ${draft.workModality}`,
       href: "/onboarding/routine",
       action: "Edit",
       ariaLabel: "Edit routine settings",
     },
   ];
+
+  const confirmationButtonLabel = !summaryConfirmed
+    ? "Confirm displayed summary details"
+    : confirmedActiveKeys.length === 0
+      ? "Reviewed · 0 edited preferences active (untouched defaults excluded) ✓"
+      : confirmedActiveKeys.length < displayedReviewFields.length
+        ? `Confirmed: ${confirmedActiveKeys.join(", ")} · Untouched defaults remain excluded ✓`
+        : "All displayed preferences confirmed ✓";
 
   return (
     <OnboardingScreenLayout
@@ -175,6 +345,7 @@ export function OnboardingReviewView() {
             <div className={styles.itemCopy}>
               <span className={styles.sectionEyebrow}>{row.label}</span>
               <span className={styles.itemTitle}>{row.value}</span>
+              <span className={styles.itemMeta}>{row.statusText}</span>
             </div>
             <Link
               href={row.href}
@@ -192,13 +363,23 @@ export function OnboardingReviewView() {
             <span className={styles.pillAccent}>UI Preview Ready</span>
           </div>
           <div className={styles.trustRow}>
-            <span className={styles.subBadge}>P1 · Routine</span>
-            <span className={styles.subBadge}>P2 · Indoor</span>
-            <span className={styles.subBadge}>P3 · Impact</span>
+            <span className={styles.subBadge}>Daily Routine Guidance</span>
+            <span className={styles.subBadge}>Indoor Protection</span>
+            <span className={styles.subBadge}>Sustainable Impact</span>
           </div>
         </div>
 
         <div className={styles.ctaRow}>
+          <button
+            type="button"
+            className={styles.secondaryLinkCta}
+            onClick={() => {
+              confirmReviewedFields(displayedReviewFields);
+              setSummaryConfirmed(true);
+            }}
+          >
+            {confirmationButtonLabel}
+          </button>
           <Link href="/onboarding/completion" className={styles.primaryLinkCta}>
             Confirm &amp; Complete Onboarding →
           </Link>
@@ -271,7 +452,10 @@ export function OnboardingCompletionView() {
         ))}
 
         <div className={styles.ctaRow}>
-          <Link href="/onboarding/location" className={styles.primaryLinkCta}>
+          <Link href="/daily-plan" className={styles.primaryLinkCta}>
+            View My Daily Action Plan →
+          </Link>
+          <Link href="/onboarding/location" className={styles.secondaryLinkCta}>
             Inspect Live Outdoor AQI →
           </Link>
           <Link href="/onboarding/welcome" className={styles.secondaryLinkCta}>

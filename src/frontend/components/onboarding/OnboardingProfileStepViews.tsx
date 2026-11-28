@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AtmosphericBackdropHero } from "@/frontend/components/layout";
 import { ONBOARDING_SCREENS } from "@/frontend/constants/onboarding-flow";
 import {
+  skipOnboardingStep,
   useOnboardingVisualDraft,
   writeOnboardingDraftPatch,
   type OnboardingUiDraft,
@@ -231,9 +232,8 @@ export function OnboardingHouseholdView() {
                   key={item}
                   type="button"
                   aria-pressed={active}
-                  className={`${styles.toggleChip} ${
-                    active ? styles.toggleChipActive : ""
-                  }`}
+                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+                    }`}
                   onClick={() =>
                     writeOnboardingDraftPatch({
                       sensitivities: toggleStringItem(draft.sensitivities, item),
@@ -251,7 +251,11 @@ export function OnboardingHouseholdView() {
           <Link href="/onboarding/home" className={styles.primaryLinkCta}>
             Continue to Home Environment →
           </Link>
-          <Link href="/onboarding/home" className={styles.secondaryLinkCta}>
+          <Link
+            href="/onboarding/home"
+            className={styles.secondaryLinkCta}
+            onClick={() => skipOnboardingStep("household")}
+          >
             Skip for now
           </Link>
         </div>
@@ -303,9 +307,8 @@ export function OnboardingHomeView() {
                   type="button"
                   role="radio"
                   aria-checked={checked}
-                  className={`${styles.optionButton} ${
-                    checked ? styles.optionButtonActive : ""
-                  }`}
+                  className={`${styles.optionButton} ${checked ? styles.optionButtonActive : ""
+                    }`}
                   onClick={() =>
                     writeOnboardingDraftPatch({ homeType: option.value })
                   }
@@ -331,9 +334,8 @@ export function OnboardingHomeView() {
                   key={option}
                   type="button"
                   aria-pressed={active}
-                  className={`${styles.toggleChip} ${
-                    active ? styles.toggleChipActive : ""
-                  }`}
+                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+                    }`}
                   onClick={() =>
                     writeOnboardingDraftPatch({ ventilationPreference: option })
                   }
@@ -363,9 +365,8 @@ export function OnboardingHomeView() {
                   type="button"
                   role="radio"
                   aria-checked={checked}
-                  className={`${styles.toggleChip} ${
-                    checked ? styles.toggleChipActive : ""
-                  }`}
+                  className={`${styles.toggleChip} ${checked ? styles.toggleChipActive : ""
+                    }`}
                   onClick={() =>
                     writeOnboardingDraftPatch({
                       purifierStatus: option,
@@ -393,9 +394,8 @@ export function OnboardingHomeView() {
                   key={source}
                   type="button"
                   aria-pressed={active}
-                  className={`${styles.toggleChip} ${
-                    active ? styles.toggleChipActive : ""
-                  }`}
+                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+                    }`}
                   onClick={() =>
                     writeOnboardingDraftPatch({
                       indoorEmissions: toggleStringItem(
@@ -465,9 +465,8 @@ export function OnboardingRoutineView() {
                   type="button"
                   role="radio"
                   aria-checked={checked}
-                  className={`${styles.optionButton} ${
-                    checked ? styles.optionButtonActive : ""
-                  }`}
+                  className={`${styles.optionButton} ${checked ? styles.optionButtonActive : ""
+                    }`}
                   onClick={() =>
                     writeOnboardingDraftPatch({ commuteMode: mode })
                   }
@@ -492,9 +491,8 @@ export function OnboardingRoutineView() {
                   key={windowLabel}
                   type="button"
                   aria-pressed={active}
-                  className={`${styles.toggleChip} ${
-                    active ? styles.toggleChipActive : ""
-                  }`}
+                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+                    }`}
                   onClick={() =>
                     writeOnboardingDraftPatch({ departureWindow: windowLabel })
                   }
@@ -519,9 +517,8 @@ export function OnboardingRoutineView() {
                   key={modality}
                   type="button"
                   aria-pressed={active}
-                  className={`${styles.toggleChip} ${
-                    active ? styles.toggleChipActive : ""
-                  }`}
+                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+                    }`}
                   onClick={() =>
                     writeOnboardingDraftPatch({ workModality: modality })
                   }
@@ -546,9 +543,8 @@ export function OnboardingRoutineView() {
                   key={habit}
                   type="button"
                   aria-pressed={active}
-                  className={`${styles.toggleChip} ${
-                    active ? styles.toggleChipActive : ""
-                  }`}
+                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+                    }`}
                   onClick={() =>
                     writeOnboardingDraftPatch({ outdoorHabit: habit })
                   }

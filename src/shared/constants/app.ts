@@ -14,7 +14,9 @@ export const ROUTES = {
   LOCATION_AUTOSUGGEST_API: "/api/location/autosuggest",
   LOCATION_MANUAL_GEOCODE_API: "/api/location/manual-geocode",
   AIR_QUALITY_OUTDOOR_API: "/api/air-quality/outdoor",
+  DAILY_ROUTINE_API: "/api/recommendations/daily-routine",
   ONBOARDING_LOCATION: "/onboarding/location",
+  DAILY_PLAN: "/daily-plan",
 } as const;
 
 export const HTTP_STATUS = {

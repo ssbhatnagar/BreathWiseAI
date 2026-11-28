@@ -20,8 +20,8 @@ import {
   type UseOutdoorAirQualityOptions,
 } from "@/frontend/hooks/useOutdoorAirQuality";
 import {
-  useOnboardingVisualDraft,
-  writeOnboardingVisualLocation,
+  useOnboardingSession,
+  writeOnboardingLocationContext,
 } from "@/frontend/services/onboarding-context.client";
 import type { AirQualityResponse, NormalizedPollutantReading } from "@/shared/types/api";
 import type { CitySearchCandidate, UserLocation } from "@/shared/types/location";
@@ -35,6 +35,7 @@ export interface LocationOnboardingViewProps {
   }) => void;
   locationOptions?: UseLocationSelectionOptions;
   airQualityOptions?: UseOutdoorAirQualityOptions;
+  syncSession?: boolean;
 }
 
 function formatAqiMethodLabel(method: AirQualityResponse["aqiMethod"]): string {
@@ -293,10 +294,14 @@ export function LocationOnboardingView({
   onContinue,
   locationOptions,
   airQualityOptions,
+  syncSession,
 }: LocationOnboardingViewProps): ReactElement {
+  const shouldSyncSession =
+    syncSession ?? (!locationOptions && !airQualityOptions && !onContinue);
+
   const {
-    selectedLocation,
-    locationOrigin,
+    selectedLocation: hookSelectedLocation,
+    locationOrigin: hookLocationOrigin,
     workflowStatus,
     isGpsSupported,
     gpsError,
@@ -318,24 +323,71 @@ export function LocationOnboardingView({
     () => true
   );
 
+  const session = useOnboardingSession();
+  const restoredLocation = shouldSyncSession ? session.selectedLocation : null;
+  const restoredOrigin = shouldSyncSession ? session.locationOrigin : null;
+  const selectedLocation = hookSelectedLocation ?? restoredLocation;
+  const locationOrigin = hookSelectedLocation
+    ? hookLocationOrigin
+    : restoredOrigin;
+
   const { aqiState, data, errorReason, isRefreshing, refresh } =
     useOutdoorAirQuality(selectedLocation, airQualityOptions);
+
+  const cachedAirQuality =
+    shouldSyncSession &&
+    !hookSelectedLocation &&
+    (aqiState === "initial" || aqiState === "loading")
+      ? session.latestAirQuality
+      : null;
+  const effectiveAirQuality = data ?? cachedAirQuality;
+  const effectiveAqiState: OutdoorAqiUiStatus =
+    data !== null || !cachedAirQuality
+      ? aqiState
+      : cachedAirQuality.status === "unavailable" &&
+          cachedAirQuality.station === null
+        ? "no_station"
+        : cachedAirQuality.status === "fresh"
+          ? "fresh"
+          : cachedAirQuality.status === "stale"
+            ? "stale"
+            : "unavailable";
 
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [isDropdownDismissed, setIsDropdownDismissed] = useState(false);
   const [confirmedNote, setConfirmedNote] = useState<string | null>(null);
-  const visualDraft = useOnboardingVisualDraft();
-  const activeVisualLocation = selectedLocation ?? visualDraft.visualLocation;
+  const activeVisualLocation = selectedLocation ?? session.draft.visualLocation;
+  const displayedConfirmedNote =
+    confirmedNote ??
+    (shouldSyncSession && session.locationConfirmed && selectedLocation
+      ? `Location confirmed: ${formatLocationHeadline(selectedLocation)}.`
+      : null);
 
   useEffect(() => {
-    if (selectedLocation) {
-      writeOnboardingVisualLocation({
-        city: selectedLocation.city ?? null,
-        state: selectedLocation.state ?? null,
-        country: selectedLocation.country ?? null,
+    if (!shouldSyncSession) {
+      return;
+    }
+    if (hookSelectedLocation) {
+      writeOnboardingLocationContext({
+        location: hookSelectedLocation,
+        origin: hookLocationOrigin,
+        airQuality: data,
+      });
+    } else if (session.selectedLocation && data !== null) {
+      writeOnboardingLocationContext({
+        location: session.selectedLocation,
+        origin: session.locationOrigin,
+        airQuality: data,
       });
     }
-  }, [selectedLocation]);
+  }, [
+    shouldSyncSession,
+    hookSelectedLocation,
+    hookLocationOrigin,
+    session.selectedLocation,
+    session.locationOrigin,
+    data,
+  ]);
 
   const isBusyLocating =
     workflowStatus === "acquiring_gps" || workflowStatus === "resolving_city";
@@ -391,12 +443,20 @@ export function LocationOnboardingView({
   };
 
   const handleContinueClick = () => {
+    if (shouldSyncSession && selectedLocation) {
+      writeOnboardingLocationContext({
+        location: selectedLocation,
+        origin: locationOrigin,
+        airQuality: effectiveAirQuality,
+        confirmed: true,
+      });
+    }
     setConfirmedNote(
       `Location confirmed: ${formatLocationHeadline(selectedLocation!)}.`
     );
     onContinue?.({
       location: selectedLocation!,
-      airQuality: data,
+      airQuality: effectiveAirQuality,
     });
   };
 
@@ -681,7 +741,7 @@ export function LocationOnboardingView({
                   <button
                     type="button"
                     className={`${styles.refreshBtn} ${styles.focusable}`}
-                    disabled={aqiState === "loading" || isRefreshing}
+                    disabled={effectiveAqiState === "loading" || isRefreshing}
                     onClick={() => void refresh()}
                   >
                     {isRefreshing ? "Refreshing…" : "Refresh AQI"}
@@ -690,8 +750,8 @@ export function LocationOnboardingView({
               </div>
 
               {renderOutdoorAqiBody({
-                aqiState,
-                data,
+                aqiState: effectiveAqiState,
+                data: effectiveAirQuality,
                 errorReason,
                 isRefreshing,
                 locationOrigin,
@@ -710,10 +770,10 @@ export function LocationOnboardingView({
               Continue
             </button>
 
-            {confirmedNote && (
+            {displayedConfirmedNote && (
               <div className={styles.confirmedStack}>
                 <p className={styles.alertBoxInfo} role="status">
-                  <span>{confirmedNote}</span>
+                  <span>{displayedConfirmedNote}</span>
                 </p>
                 <Link
                   href="/onboarding/household"

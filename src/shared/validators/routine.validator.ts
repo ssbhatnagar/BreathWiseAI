@@ -1,0 +1,289 @@
+import type { UserLocation } from "@/shared/types/location";
+import {
+  COMMUTE_MODE_OPTIONS,
+  DEPARTURE_WINDOW_OPTIONS,
+  FIELD_PROVENANCE_VALUES,
+  ONBOARDING_STEP_KEYS,
+  OUTDOOR_HABIT_OPTIONS,
+  SENSITIVITY_OPTIONS,
+  WORK_MODALITY_OPTIONS,
+  type FieldProvenance,
+  type OnboardingStepKey,
+  type RoutineHouseholdInput,
+  type RoutineLifestyleInput,
+  type RoutineProfileInput,
+} from "@/shared/types/routine";
+import { ValidationError } from "@/shared/utils/errors";
+import { validateUserLocation } from "@/shared/validators/location.validator";
+
+const MAX_MEMBER_COUNT = 12;
+
+export interface ValidatedDailyRoutineRequest {
+  location: UserLocation | null;
+  profile: Required<
+    Pick<RoutineProfileInput, "skippedSteps" | "fieldProvenance">
+  > &
+    Omit<RoutineProfileInput, "skippedSteps" | "fieldProvenance">;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertEnumMember<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  field: string
+): T {
+  if (typeof value !== "string" || !allowed.includes(value as T)) {
+    throw new ValidationError(`Invalid ${field} value.`, { field });
+  }
+  return value as T;
+}
+
+function validateMemberCount(value: unknown, field: string): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > MAX_MEMBER_COUNT
+  ) {
+    throw new ValidationError(
+      `Invalid ${field}. Expected an integer between 0 and ${MAX_MEMBER_COUNT}.`,
+      { field }
+    );
+  }
+  return value;
+}
+
+function validateSkippedSteps(value: unknown): OnboardingStepKey[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new ValidationError("Invalid skippedSteps. Expected an array.", {
+      field: "skippedSteps",
+    });
+  }
+  const seen = new Set<OnboardingStepKey>();
+  for (const entry of value) {
+    seen.add(assertEnumMember(entry, ONBOARDING_STEP_KEYS, "skippedSteps"));
+  }
+  return Array.from(seen);
+}
+
+function validateFieldProvenance(
+  value: unknown
+): Partial<Record<string, FieldProvenance>> {
+  if (value === undefined) {
+    return {};
+  }
+  if (!isPlainRecord(value)) {
+    throw new ValidationError("Invalid fieldProvenance. Expected an object.", {
+      field: "fieldProvenance",
+    });
+  }
+  const normalized: Partial<Record<string, FieldProvenance>> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry !== undefined) {
+      normalized[key] = assertEnumMember(
+        entry,
+        FIELD_PROVENANCE_VALUES,
+        `fieldProvenance.${key}`
+      );
+    }
+  }
+  return normalized;
+}
+
+function isFieldConfirmed(
+  field: string,
+  step: OnboardingStepKey,
+  skippedSet: ReadonlySet<OnboardingStepKey>,
+  provenanceMap: Partial<Record<string, FieldProvenance>>
+): boolean {
+  const status = provenanceMap[field];
+  if (status === undefined) {
+    throw new ValidationError(
+      `Missing fieldProvenance for supplied profile field '${field}'.`,
+      { field: `fieldProvenance.${field}` }
+    );
+  }
+  if (skippedSet.has(step)) {
+    return false;
+  }
+  if (status === "default_untouched" || status === "skipped") {
+    return false;
+  }
+  return status === "user_modified" || status === "user_confirmed";
+}
+
+function validateHousehold(
+  raw: unknown,
+  skippedSet: ReadonlySet<OnboardingStepKey>,
+  provenanceMap: Partial<Record<string, FieldProvenance>>
+): RoutineHouseholdInput | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!isPlainRecord(raw)) {
+    throw new ValidationError("Invalid household payload. Expected an object.", {
+      field: "household",
+    });
+  }
+
+  const normalized: RoutineHouseholdInput = {};
+  for (const countField of ["childrenCount", "seniorsCount", "adultsCount"] as const) {
+    if (raw[countField] !== undefined) {
+      const count = validateMemberCount(raw[countField], countField);
+      if (isFieldConfirmed(countField, "household", skippedSet, provenanceMap)) {
+        normalized[countField] = count;
+      }
+    }
+  }
+
+  if (raw.sensitivities !== undefined) {
+    if (!Array.isArray(raw.sensitivities)) {
+      throw new ValidationError("Invalid sensitivities. Expected an array.", {
+        field: "sensitivities",
+      });
+    }
+    const validatedSensitivities = Array.from(
+      new Set(
+        raw.sensitivities.map((entry) =>
+          assertEnumMember(entry, SENSITIVITY_OPTIONS, "sensitivities")
+        )
+      )
+    );
+    if (isFieldConfirmed("sensitivities", "household", skippedSet, provenanceMap)) {
+      normalized.sensitivities = validatedSensitivities;
+    }
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+function validateRoutineFields(
+  raw: unknown,
+  skippedSet: ReadonlySet<OnboardingStepKey>,
+  provenanceMap: Partial<Record<string, FieldProvenance>>
+): RoutineLifestyleInput | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!isPlainRecord(raw)) {
+    throw new ValidationError("Invalid routine payload. Expected an object.", {
+      field: "routine",
+    });
+  }
+
+  const normalized: RoutineLifestyleInput = {};
+
+  if (raw.commuteMode !== undefined) {
+    const val = assertEnumMember(
+      raw.commuteMode,
+      COMMUTE_MODE_OPTIONS,
+      "commuteMode"
+    );
+    if (isFieldConfirmed("commuteMode", "routine", skippedSet, provenanceMap)) {
+      normalized.commuteMode = val;
+    }
+  }
+
+  if (raw.departureWindow !== undefined) {
+    const val = assertEnumMember(
+      raw.departureWindow,
+      DEPARTURE_WINDOW_OPTIONS,
+      "departureWindow"
+    );
+    if (
+      isFieldConfirmed("departureWindow", "routine", skippedSet, provenanceMap)
+    ) {
+      normalized.departureWindow = val;
+    }
+  }
+
+  if (raw.workModality !== undefined) {
+    const val = assertEnumMember(
+      raw.workModality,
+      WORK_MODALITY_OPTIONS,
+      "workModality"
+    );
+    if (isFieldConfirmed("workModality", "routine", skippedSet, provenanceMap)) {
+      normalized.workModality = val;
+    }
+  }
+
+  if (raw.outdoorHabit !== undefined) {
+    const val = assertEnumMember(
+      raw.outdoorHabit,
+      OUTDOOR_HABIT_OPTIONS,
+      "outdoorHabit"
+    );
+    if (isFieldConfirmed("outdoorHabit", "routine", skippedSet, provenanceMap)) {
+      normalized.outdoorHabit = val;
+    }
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+/**
+ * Validates and normalizes an untrusted daily-routine recommendation request,
+ * rejecting malformed payloads and stripping untouched defaults or skipped onboarding steps.
+ */
+export function validateDailyRoutineRequest(
+  input: unknown
+): ValidatedDailyRoutineRequest {
+  if (!isPlainRecord(input)) {
+    throw new ValidationError(
+      "Invalid daily routine request payload. Expected an object."
+    );
+  }
+
+  const location =
+    input.location === undefined || input.location === null
+      ? null
+      : validateUserLocation(input.location);
+
+  if (input.profile === undefined || input.profile === null) {
+    return {
+      location,
+      profile: {
+        skippedSteps: [],
+        fieldProvenance: {},
+      },
+    };
+  }
+
+  if (!isPlainRecord(input.profile)) {
+    throw new ValidationError("Invalid profile payload. Expected an object.", {
+      field: "profile",
+    });
+  }
+
+  const skippedSteps = validateSkippedSteps(input.profile.skippedSteps);
+  const skippedSet = new Set<OnboardingStepKey>(skippedSteps);
+  const fieldProvenance = validateFieldProvenance(input.profile.fieldProvenance);
+
+  const household = validateHousehold(
+    input.profile.household,
+    skippedSet,
+    fieldProvenance
+  );
+  const routine = validateRoutineFields(
+    input.profile.routine,
+    skippedSet,
+    fieldProvenance
+  );
+
+  return {
+    location,
+    profile: {
+      ...(household ? { household } : {}),
+      ...(routine ? { routine } : {}),
+      skippedSteps,
+      fieldProvenance,
+    },
+  };
+}

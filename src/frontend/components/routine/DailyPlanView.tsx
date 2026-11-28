@@ -1,0 +1,224 @@
+"use client";
+
+import Link from "next/link";
+import { RefreshCw } from "lucide-react";
+import { AppShell, AtmosphericBackdropHero } from "@/frontend/components/layout";
+import { Badge } from "@/frontend/components/ui/Badge";
+import { Button } from "@/frontend/components/ui/Button";
+import { Card } from "@/frontend/components/ui/Card";
+import { StatusNotice } from "@/frontend/components/ui/StatusNotice";
+import {
+  useDailyRoutinePlan,
+  type UseDailyRoutinePlanOptions,
+} from "@/frontend/hooks/useDailyRoutinePlan";
+import { useOnboardingSession } from "@/frontend/services/onboarding-context.client";
+import type { DailyRoutinePlanResponse } from "@/shared/types/routine";
+import { ContextualRecommendations } from "./ContextualRecommendations";
+import { DailyPlanTimeline } from "./DailyPlanTimeline";
+import styles from "./DailyPlanView.module.css";
+
+export interface DailyPlanViewProps {
+  routineOptions?: UseDailyRoutinePlanOptions;
+}
+
+function getShellBadgeText(
+  status: string,
+  data: DailyRoutinePlanResponse | null
+): string {
+  if (status === "loading") return "Loading Plan";
+  if (!data) return "Daily Plan";
+  if (data.airQualityState === "MISSING_LOCATION") return "Setup Needed";
+  if (data.airQualityState === "STALE") return "Stale AQI";
+  if (data.airQualityState === "UNAVAILABLE") return "AQI Unavailable";
+  return "Live CPCB";
+}
+
+/**
+ * Primary hybrid P1-C Daily Routine Plan workspace displaying consolidated actions,
+ * contextual alerts, transparent CPCB telemetry context, and incomplete-profile links.
+ */
+export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
+  const session = useOnboardingSession();
+  const { status, data, errorReason, refresh } =
+    useDailyRoutinePlan(routineOptions);
+
+  const shellBadge = getShellBadgeText(status, data);
+
+  const sidebar = (
+    <div className={styles.asideStack}>
+      <Card as="section" variant="glass" padding="md">
+        <div className={styles.asideHeader}>
+          <h2 className={styles.asideTitle}>Outdoor Telemetry</h2>
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={<RefreshCw size={14} />}
+            isLoading={status === "refreshing"}
+            onClick={() => void refresh()}
+          >
+            Refresh plan
+          </Button>
+        </div>
+
+        {data?.airQualityState === "MISSING_LOCATION" ? (
+          <div className={styles.asideBody}>
+            <p className={styles.asideMeta}>
+              No active location in session memory. Set GPS or an Indian city to
+              anchor guidance in CPCB station readings.
+            </p>
+            <Link href="/onboarding/location" className={styles.inlineLinkCta}>
+              Set City or GPS Location →
+            </Link>
+          </div>
+        ) : data?.airQuality ? (
+          <div className={styles.asideBody}>
+            <div className={styles.aqiReadout}>
+              {data.airQuality.aqiStatus === "SEVERE_THRESHOLD_EXCEEDED" ? (
+                <Badge tone="error">Severe Threshold Exceeded</Badge>
+              ) : data.airQuality.aqi !== null ? (
+                <>
+                  <span className={styles.aqiNumber}>{data.airQuality.aqi}</span>
+                  <Badge tone="tertiary">{data.severityTier.replace("_", " ")}</Badge>
+                </>
+              ) : (
+                <Badge tone="neutral">AQI Unavailable</Badge>
+              )}
+            </div>
+            {data.airQuality.station ? (
+              <p className={styles.asideMeta}>
+                Station: {data.airQuality.station.name} ({data.airQuality.station.city})
+              </p>
+            ) : null}
+            <p className={styles.asideMeta}>
+              Source: {data.airQuality.source} · Freshness: {data.airQualityState}
+            </p>
+          </div>
+        ) : (
+          <p className={styles.asideMeta}>
+            Waiting for telemetry and recommendation evaluation…
+          </p>
+        )}
+      </Card>
+
+      <Card as="section" variant="tonal" padding="md">
+        <h2 className={styles.asideTitle}>Profile Completeness</h2>
+        {data ? (
+          <div className={styles.asideBody}>
+            <p className={styles.asideMeta}>
+              Status: <strong>{data.profileCompleteness.status}</strong> · Confirmed:{" "}
+              {data.profileCompleteness.confirmedDomains.length > 0
+                ? data.profileCompleteness.confirmedDomains.join(", ")
+                : "none yet"}
+            </p>
+            {data.profileCompleteness.skippedSteps.length > 0 ? (
+              <p className={styles.asideMeta}>
+                Skipped steps: {data.profileCompleteness.skippedSteps.join(", ")} (kept unknown)
+              </p>
+            ) : null}
+            <div className={styles.linkList}>
+              {data.profileCompleteness.missingDomains.includes("household") ? (
+                <Link href="/onboarding/household" className={styles.inlineLinkCta}>
+                  Complete Household Profile →
+                </Link>
+              ) : null}
+              {data.profileCompleteness.missingDomains.includes("routine") ? (
+                <Link href="/onboarding/routine" className={styles.inlineLinkCta}>
+                  Complete Routine Profile →
+                </Link>
+              ) : null}
+              <Link href="/onboarding/welcome" className={styles.secondaryTextLink}>
+                Revisit Guided Setup
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <p className={styles.asideMeta}>Checking confirmed preferences…</p>
+        )}
+      </Card>
+    </div>
+  );
+
+  return (
+    <AppShell
+      badgeText={shellBadge}
+      footerText="BreatheWise AI · Deterministic Daily Plan · CPCB Telemetry Grounded"
+      aside={sidebar}
+    >
+      <div className={styles.mainStack}>
+        <AtmosphericBackdropHero
+          stage="completion"
+          location={session.draft.visualLocation}
+          variant="backdrop"
+          size="compact"
+          eyebrow="Daily Routine Engine"
+          title={
+            data?.dailyPlan.summaryHeadline ??
+            "CPCB-Grounded Daily Exposure Guidance"
+          }
+          subtitle={
+            data?.locationContext.city
+              ? `${data.locationContext.city}${data.locationContext.state ? `, ${data.locationContext.state}` : ""} · Deterministic air-quality plan`
+              : "Evaluating CPCB station status and confirmed preferences."
+          }
+        />
+
+        <div className={styles.pageIntroRow}>
+          <h1 className={styles.title}>Daily Routine Plan</h1>
+          <p className={styles.lead}>
+            {data?.dailyPlan.nonMedicalDisclaimer ??
+              "Practical exposure guidance grounded in CPCB outdoor telemetry and confirmed user preferences."}
+          </p>
+        </div>
+
+        {status === "loading" && !data ? (
+          <StatusNotice
+            variant="loading"
+            title="Assembling your daily air-quality plan…"
+            description="Evaluating CPCB station freshness and confirmed profile context."
+          />
+        ) : null}
+
+        {status === "error" ? (
+          <StatusNotice
+            variant="error"
+            title="Unable to build daily routine plan"
+            description={errorReason ?? "Recommendation service error."}
+            actionLabel="Retry plan"
+            onAction={() => void refresh()}
+          />
+        ) : null}
+
+        {data?.airQualityState === "STALE" ? (
+          <StatusNotice
+            variant="info"
+            title="STALE READING — Telemetry is 2 to 3 hours old"
+            description={
+              data.airQuality?.reason ??
+              "Refresh outdoor CPCB telemetry before time-sensitive outdoor decisions."
+            }
+            actionLabel="Refresh plan"
+            onAction={() => void refresh()}
+          />
+        ) : null}
+
+        {data?.airQualityState === "UNAVAILABLE" ? (
+          <StatusNotice
+            variant="info"
+            title="Outdoor AQI Telemetry Unavailable"
+            description={
+              data.airQuality?.reason ??
+              "Required CPCB inputs are unavailable; cautious fallback guidance is shown."
+            }
+          />
+        ) : null}
+
+        {data ? (
+          <>
+            <DailyPlanTimeline slots={data.dailyPlan.slots} />
+            <ContextualRecommendations items={data.contextualRecommendations} />
+          </>
+        ) : null}
+      </div>
+    </AppShell>
+  );
+}

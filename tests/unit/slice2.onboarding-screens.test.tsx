@@ -259,6 +259,8 @@ describe("Slice 2 Checkpoint B — Seven-Screen Stitch Onboarding Integration", 
     expect(screen.queryByText(/80%/)).not.toBeInTheDocument();
     expect(screen.getByText(/Yes, active/i)).toBeInTheDocument();
     expect(screen.getByText(/Three Pillars Context/i)).toBeInTheDocument();
+    expect(screen.getByText("Daily Routine Guidance")).toBeInTheDocument();
+    expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /Confirm & Complete Onboarding/i })
     ).toHaveAttribute("href", "/onboarding/completion");
@@ -281,6 +283,7 @@ describe("Slice 2 Checkpoint B — Seven-Screen Stitch Onboarding Integration", 
     ).toBeInTheDocument();
     expect(screen.getByText("Indoor Protection")).toBeInTheDocument();
     expect(screen.getByText("Sustainable Impact")).toBeInTheDocument();
+    expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent(
       /visual transformation is a metaphor/i
     );

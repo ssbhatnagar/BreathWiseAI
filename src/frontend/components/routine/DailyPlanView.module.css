@@ -1,0 +1,199 @@
+.mainStack,
+.asideStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg, 1.5rem);
+  min-width: 0;
+}
+
+.pageIntroRow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display, "Plus Jakarta Sans", system-ui, sans-serif);
+  font-size: clamp(1.5rem, 2.5vw, 2.15rem);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--color-on-surface, #dde4e3);
+}
+
+.lead {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--color-on-surface-variant, #bacac5);
+}
+
+.sectionHeader,
+.asideHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.slotHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: nowrap;
+}
+
+.sectionTitle,
+.asideTitle {
+  margin: 0;
+  font-family: var(--font-display, "Plus Jakarta Sans", system-ui, sans-serif);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--color-on-surface, #dde4e3);
+}
+
+.timelineSection,
+.contextualSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md, 1rem);
+  min-width: 0;
+}
+
+.slotGrid,
+.contextualGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md, 1rem);
+}
+
+@media (min-width: 768px) {
+  .slotGrid,
+  .contextualGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.slotCard,
+.contextualCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slotLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-caps, "Space Grotesk", system-ui, sans-serif);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.35;
+  text-transform: uppercase;
+  color: var(--color-primary, #7affe4);
+}
+
+.slotBadge {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.slotBody,
+.asideBody,
+.linkList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.actionTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-on-surface, #dde4e3);
+}
+
+.actionGuidance {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--color-on-surface, #dde4e3);
+}
+
+.actionRationale,
+.emptySlotNote,
+.asideMeta,
+.countMeta {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--color-on-surface-variant, #bacac5);
+}
+
+.supportingList {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.supportingItem {
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--color-on-surface-variant, #bacac5);
+}
+
+.cautionPill {
+  font-family: var(--font-caps, "Space Grotesk", system-ui, sans-serif);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.15rem 0.5rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 229, 191, 0.35);
+  color: var(--color-tertiary, #ffe5bf);
+}
+
+.aqiReadout {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.aqiNumber {
+  font-family: var(--font-caps, "Space Grotesk", system-ui, sans-serif);
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--color-on-surface, #dde4e3);
+}
+
+.inlineLinkCta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 9999px;
+  background: rgba(29, 79, 64, 0.65);
+  border: 1px solid rgba(122, 255, 228, 0.32);
+  color: var(--color-primary, #7affe4);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+  width: fit-content;
+}
+
+.secondaryTextLink {
+  font-size: 0.84rem;
+  color: var(--color-on-surface-variant, #bacac5);
+  text-decoration: underline;
+  width: fit-content;
+}
