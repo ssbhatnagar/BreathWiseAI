@@ -116,14 +116,12 @@ function buildSummaryHeadline(ctx: AssembledRoutineContext): string {
 }
 
 /**
- * Orchestrates P1-C context assembly, deterministic rule evaluation, deduplication,
- * 4-slot daily action plan generation, and capped contextual recommendation output.
+ * Builds the pure deterministic P1-C routine response from an already assembled routine context.
  */
-export async function buildDailyRoutinePlan(
-  rawInput: unknown,
-  options?: AssembleRoutineContextOptions
-): Promise<DailyRoutinePlanResponse> {
-  const context = await assembleRoutineContext(rawInput, options);
+export function buildDailyRoutinePlanFromContext(
+  context: AssembledRoutineContext,
+  options?: Pick<AssembleRoutineContextOptions, "now">
+): DailyRoutinePlanResponse {
   const generatedAtIso = (options?.now ? options.now() : new Date()).toISOString();
 
   const candidates = evaluateRoutineRecommendations(context);
@@ -172,4 +170,16 @@ export async function buildDailyRoutinePlan(
     },
     contextualRecommendations,
   };
+}
+
+/**
+ * Orchestrates P1-C context assembly, deterministic rule evaluation, deduplication,
+ * 4-slot daily action plan generation, and capped contextual recommendation output.
+ */
+export async function buildDailyRoutinePlan(
+  rawInput: unknown,
+  options?: AssembleRoutineContextOptions
+): Promise<DailyRoutinePlanResponse> {
+  const context = await assembleRoutineContext(rawInput, options);
+  return buildDailyRoutinePlanFromContext(context, options);
 }

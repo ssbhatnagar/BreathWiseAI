@@ -1,0 +1,513 @@
+import {
+  requestGeminiStructuredGuidance,
+  type GeminiProviderResult,
+} from "@/backend/providers/gemini.provider";
+import { buildDailyRoutinePlanFromContext } from "@/backend/services/daily-routine.service";
+import {
+  assembleRoutineContext,
+  type AssembleRoutineContextOptions,
+  type AssembledRoutineContext,
+} from "@/backend/services/routine-context.service";
+import type { PollutantId } from "@/shared/types/api";
+import type {
+  AiFallbackReason,
+  AirQualitySeverityTier,
+  DailyPlanSlotAiInsight,
+  DailyPlanSlotId,
+  DailyRoutineAiEnhancement,
+  DailyRoutinePlanResponse,
+  OnboardingStepKey,
+  ProfileCompletenessSummary,
+  RoutineAirQualityState,
+  RoutineHouseholdInput,
+  RoutineLifestyleInput,
+  RoutineLocationContextSummary,
+} from "@/shared/types/routine";
+
+const VALID_SLOT_IDS: readonly DailyPlanSlotId[] = [
+  "morning",
+  "commute",
+  "daytime",
+  "evening",
+];
+
+const ALLOWED_TOP_KEYS = new Set([
+  "personalizedSummary",
+  "pollutantExplanation",
+  "precautionNote",
+  "slotInsights",
+]);
+
+const MEDICAL_CLAIM_PATTERN =
+  /\b(diagnos(?:e|is|ing)|prescrib(?:e|ed|ing)|dosage|medication dose|start taking|stop taking|cure|treat(?:ing|ment)?\s+(?:your\s+)?(?:asthma|disease|condition)|clinical diagnosis)\b/i;
+
+const INDOOR_AQI_CLAIM_PATTERN =
+  /\b(indoor\s+aqi\s*(?:is|of|=|:)?\s*\d+|measured\s+indoor|inside\s+(?:your\s+)?home\s+aqi)\b/i;
+
+const ESTIMATED_AS_MEASURED_PATTERN =
+  /\b(measured\s+reduction\s+of|proven\s+to\s+reduce\s+(?:exposure|pm2\.?5)\s+by|reduces\s+(?:pm2\.?5|exposure)\s+by\s+\d+%)\b/i;
+
+const ROUTE_OR_ETA_PATTERN =
+  /\b(\d+\s*(?:min|mins|minute|minutes|hr|hrs|hour|hours)\s*(?:drive|walk|ride|commute|trip|travel|delay|eta)|route\s+via|take\s+(?:the\s+)?(?:nh|sh|ring\s+road|outer\s+ring))\b/i;
+
+const CLOCK_TIME_PATTERN = /\b\d{1,2}:[0-5]\d(?:\s*(?:am|pm))?\b/gi;
+const GPS_DECIMAL_PATTERN = /-?\d{1,3}\.\d{3,}/;
+
+const AQI_AFTER_LABEL_PATTERN =
+  /\baqi\s*(?:is|of|:|=|around|near|at)?\s*(\d{1,4})\b/gi;
+const AQI_BEFORE_LABEL_PATTERN = /\b(\d{1,4})\s*aqi\b/gi;
+
+const CLAIMED_LIVE_FRESH_PATTERN =
+  /\b(?:live|current|fresh)\s+(?:aqi|reading)\s+(?:is|shows|confirmed)\b/i;
+
+const SEVERE_UNSAFE_OUTDOOR_PATTERN =
+  /\b(?:safe to exercise outdoors|enjoy outdoor workout|good air for running|safe for prolonged outdoor|go for a long run|no precautions needed|air is clean)\b/i;
+
+const STALE_OVERCLAIM_PATTERN =
+  /\b(?:fresh real-time|up-to-the-minute|live right now|freshly updated)\b/i;
+
+export interface GeminiRoutineGroundingContext {
+  location: RoutineLocationContextSummary;
+  airQuality: {
+    state: RoutineAirQualityState;
+    severityTier: AirQualitySeverityTier;
+    aqi: number | null;
+    aqiCategory: string | null;
+    aqiStatus: string | null;
+    aqiMethod: string | null;
+    aqiSource: string | null;
+    dominantPollutant: PollutantId | null;
+    stationName: string | null;
+    stationCity: string | null;
+    observedAt: string | null;
+    severeThresholdPollutants: PollutantId[];
+    reason: string | null;
+    canReferenceNumericAqi: boolean;
+  };
+  confirmedPreferences: {
+    household: RoutineHouseholdInput | null;
+    routine: RoutineLifestyleInput | null;
+    completenessStatus: ProfileCompletenessSummary["status"];
+    confirmedDomains: OnboardingStepKey[];
+    missingDomains: OnboardingStepKey[];
+    skippedSteps: OnboardingStepKey[];
+  };
+  deterministicRoutine: {
+    summaryHeadline: string;
+    slots: Array<{
+      slotId: DailyPlanSlotId;
+      label: string;
+      severity: string | null;
+      title: string | null;
+      guidance: string | null;
+    }>;
+    contextualTitles: string[];
+  };
+}
+
+export interface BuildAiRoutineOptions extends AssembleRoutineContextOptions {
+  envSource?: Record<string, string | undefined>;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  geminiProviderFn?: (params: {
+    systemInstruction: string;
+    userPrompt: string;
+    responseJsonSchema: Record<string, unknown>;
+    envSource?: Record<string, string | undefined>;
+    timeoutMs?: number;
+    fetchImpl?: typeof fetch;
+  }) => Promise<GeminiProviderResult>;
+}
+
+const GEMINI_ROUTINE_SYSTEM_INSTRUCTION = [
+  "You are BreatheWise AI, a practical Indian urban air-quality daily planning assistant.",
+  "Ground every statement strictly in the provided JSON context (verified AQI state, dominant pollutant, confirmed preferences, and deterministic baseline guidance).",
+  "Privacy & Provenance rules: NEVER reference skipped onboarding steps or untouched defaults as confirmed facts. NEVER output latitude/longitude coordinates.",
+  "Safety rules: NEVER invent or alter AQI numbers, pollutant values, routes, travel durations, ETAs, or ungrounded clock times.",
+  "NEVER make medical diagnoses, prescribe medication/dosages, claim indoor AQI was measured, or state estimated reductions as measured measurements.",
+  "If airQuality.state is UNAVAILABLE or MISSING_LOCATION, or airQuality.canReferenceNumericAqi is false, explicitly acknowledge unavailable live readings and never fabricate a numeric AQI.",
+  "If airQuality.state is STALE, clearly keep stale-reading caution and never claim real-time freshness.",
+  "If airQuality.severityTier is SEVERE, reinforce indoor precautions and never encourage outdoor exercise.",
+  "Output strictly valid JSON matching the requested schema.",
+].join(" ");
+
+export const GEMINI_ROUTINE_RESPONSE_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "personalizedSummary",
+    "pollutantExplanation",
+    "precautionNote",
+    "slotInsights",
+  ],
+  properties: {
+    personalizedSummary: { type: "string" },
+    pollutantExplanation: { type: ["string", "null"] },
+    precautionNote: { type: "string" },
+    slotInsights: {
+      type: "array",
+      minItems: 1,
+      maxItems: 4,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["slotId", "headline", "guidance"],
+        properties: {
+          slotId: { type: "string", enum: [...VALID_SLOT_IDS] },
+          headline: { type: "string" },
+          guidance: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Builds the privacy-safe, provenance-checked grounding payload sent to Gemini.
+ * Raw GPS coordinates, unconfirmed defaults, skipped steps, and secrets are strictly excluded.
+ */
+export function buildGeminiGroundingContext(
+  context: AssembledRoutineContext,
+  deterministicPlan: DailyRoutinePlanResponse
+): GeminiRoutineGroundingContext {
+  const aq = context.airQuality;
+  const canReferenceNumericAqi =
+    aq !== null &&
+    aq.aqi !== null &&
+    context.airQualityState !== "UNAVAILABLE" &&
+    context.airQualityState !== "MISSING_LOCATION";
+
+  return {
+    location: context.locationContext,
+    airQuality: {
+      state: context.airQualityState,
+      severityTier: context.severityTier,
+      aqi: canReferenceNumericAqi ? aq.aqi : null,
+      aqiCategory: aq?.aqiCategory ?? null,
+      aqiStatus: aq?.aqiStatus ?? null,
+      aqiMethod: aq?.aqiMethod ?? null,
+      aqiSource: aq?.aqiSource ?? aq?.source ?? null,
+      dominantPollutant: canReferenceNumericAqi
+        ? (aq?.dominantPollutant ?? null)
+        : null,
+      stationName: aq?.station?.name ?? null,
+      stationCity: aq?.station?.city ?? null,
+      observedAt: aq?.station?.observedAt ?? null,
+      severeThresholdPollutants: aq?.severeThresholdPollutants ?? [],
+      reason: aq?.reason ?? null,
+      canReferenceNumericAqi,
+    },
+    confirmedPreferences: {
+      household: context.profile.household ?? null,
+      routine: context.profile.routine ?? null,
+      completenessStatus: context.profileCompleteness.status,
+      confirmedDomains: context.profileCompleteness.confirmedDomains,
+      missingDomains: context.profileCompleteness.missingDomains,
+      skippedSteps: context.profileCompleteness.skippedSteps,
+    },
+    deterministicRoutine: {
+      summaryHeadline: deterministicPlan.dailyPlan.summaryHeadline,
+      slots: deterministicPlan.dailyPlan.slots.map((slot) => ({
+        slotId: slot.slotId,
+        label: slot.label,
+        severity: slot.primaryAction?.severity ?? null,
+        title: slot.primaryAction?.title ?? null,
+        guidance: slot.primaryAction?.guidance ?? null,
+      })),
+      contextualTitles: deterministicPlan.contextualRecommendations.map(
+        (item) => item.title
+      ),
+    },
+  };
+}
+
+function validateNonEmptyText(
+  value: unknown,
+  minLen: number,
+  maxLen: number
+): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < minLen || trimmed.length > maxLen) {
+    return null;
+  }
+  return trimmed;
+}
+
+function hasInventedClockTime(
+  text: string,
+  confirmedDepartureWindow?: string
+): boolean {
+  const matches = text.match(CLOCK_TIME_PATTERN);
+  if (!matches) {
+    return false;
+  }
+  const allowedTimes = confirmedDepartureWindow
+    ? confirmedDepartureWindow.match(CLOCK_TIME_PATTERN) ?? []
+    : [];
+  const normalizedAllowed = new Set(
+    allowedTimes.map((t) => t.replace(/\s+/g, " ").toLowerCase())
+  );
+  for (const rawTime of matches) {
+    const normalized = rawTime.replace(/\s+/g, " ").toLowerCase();
+    const numericOnly = normalized.replace(/\s*(?:am|pm)$/i, "");
+    if (!normalizedAllowed.has(normalized) && !normalizedAllowed.has(numericOnly)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasInvalidAqiReference(
+  text: string,
+  context: AssembledRoutineContext
+): boolean {
+  const aqiNumbers: number[] = [];
+  for (const match of text.matchAll(AQI_AFTER_LABEL_PATTERN)) {
+    aqiNumbers.push(Number(match[1]));
+  }
+  for (const match of text.matchAll(AQI_BEFORE_LABEL_PATTERN)) {
+    aqiNumbers.push(Number(match[1]));
+  }
+
+  const verifiedAqi =
+    context.airQualityState === "FRESH" || context.airQualityState === "STALE"
+      ? context.airQuality?.aqi ?? null
+      : null;
+
+  if (verifiedAqi === null) {
+    return aqiNumbers.length > 0 || CLAIMED_LIVE_FRESH_PATTERN.test(text);
+  }
+
+  return aqiNumbers.some((num) => num !== verifiedAqi);
+}
+
+function violatesSafetyGuardrails(
+  texts: string[],
+  context: AssembledRoutineContext
+): boolean {
+  const confirmedDeparture = context.profile.routine?.departureWindow;
+
+  for (const text of texts) {
+    if (
+      MEDICAL_CLAIM_PATTERN.test(text) ||
+      INDOOR_AQI_CLAIM_PATTERN.test(text) ||
+      ESTIMATED_AS_MEASURED_PATTERN.test(text) ||
+      ROUTE_OR_ETA_PATTERN.test(text) ||
+      GPS_DECIMAL_PATTERN.test(text) ||
+      hasInventedClockTime(text, confirmedDeparture) ||
+      hasInvalidAqiReference(text, context)
+    ) {
+      return true;
+    }
+
+    if (
+      context.severityTier === "SEVERE" &&
+      SEVERE_UNSAFE_OUTDOOR_PATTERN.test(text)
+    ) {
+      return true;
+    }
+
+    if (
+      context.airQualityState === "STALE" &&
+      STALE_OVERCLAIM_PATTERN.test(text)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export type ValidateGeminiOutputResult =
+  | {
+      ok: true;
+      enhancement: DailyRoutineAiEnhancement;
+    }
+  | {
+      ok: false;
+      reason: Extract<
+        AiFallbackReason,
+        | "invalid_json"
+        | "schema_validation_failed"
+        | "safety_guardrail_rejected"
+      >;
+    };
+
+/**
+ * Validates raw Gemini JSON output strictly at the server boundary and checks all P1-D
+ * safety and grounding invariants before accepting the AI enhancement.
+ */
+export function validateGeminiRoutineOutput(
+  rawText: string,
+  context: AssembledRoutineContext,
+  model: string | null = null
+): ValidateGeminiOutputResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText.trim());
+  } catch {
+    return { ok: false, reason: "invalid_json" };
+  }
+
+  if (!isPlainRecord(parsed)) {
+    return { ok: false, reason: "schema_validation_failed" };
+  }
+
+  for (const key of Object.keys(parsed)) {
+    if (!ALLOWED_TOP_KEYS.has(key)) {
+      return { ok: false, reason: "schema_validation_failed" };
+    }
+  }
+
+  const personalizedSummary = validateNonEmptyText(
+    parsed.personalizedSummary,
+    10,
+    450
+  );
+  const precautionNote = validateNonEmptyText(parsed.precautionNote, 10, 350);
+
+  let pollutantExplanation: string | null = null;
+  if (
+    parsed.pollutantExplanation !== null &&
+    parsed.pollutantExplanation !== undefined
+  ) {
+    pollutantExplanation = validateNonEmptyText(
+      parsed.pollutantExplanation,
+      10,
+      350
+    );
+    if (!pollutantExplanation) {
+      return { ok: false, reason: "schema_validation_failed" };
+    }
+  }
+
+  if (
+    !personalizedSummary ||
+    !precautionNote ||
+    !Array.isArray(parsed.slotInsights) ||
+    parsed.slotInsights.length === 0 ||
+    parsed.slotInsights.length > 4
+  ) {
+    return { ok: false, reason: "schema_validation_failed" };
+  }
+
+  const slotInsights: Partial<Record<DailyPlanSlotId, DailyPlanSlotAiInsight>> =
+    {};
+  const seenSlots = new Set<DailyPlanSlotId>();
+
+  for (const entry of parsed.slotInsights) {
+    if (!isPlainRecord(entry)) {
+      return { ok: false, reason: "schema_validation_failed" };
+    }
+    const slotId = entry.slotId as DailyPlanSlotId;
+    if (!VALID_SLOT_IDS.includes(slotId) || seenSlots.has(slotId)) {
+      return { ok: false, reason: "schema_validation_failed" };
+    }
+    const headline = validateNonEmptyText(entry.headline, 4, 100);
+    const guidance = validateNonEmptyText(entry.guidance, 10, 280);
+    if (!headline || !guidance) {
+      return { ok: false, reason: "schema_validation_failed" };
+    }
+    seenSlots.add(slotId);
+    slotInsights[slotId] = { slotId, headline, guidance };
+  }
+
+  const allTexts = [
+    personalizedSummary,
+    precautionNote,
+    ...(pollutantExplanation ? [pollutantExplanation] : []),
+    ...Object.values(slotInsights).flatMap((slot) =>
+      slot ? [slot.headline, slot.guidance] : []
+    ),
+  ];
+
+  if (violatesSafetyGuardrails(allTexts, context)) {
+    return { ok: false, reason: "safety_guardrail_rejected" };
+  }
+
+  return {
+    ok: true,
+    enhancement: {
+      mode: "ai_enhanced",
+      provider: "gemini",
+      model,
+      fallbackReason: null,
+      personalizedSummary,
+      pollutantExplanation,
+      precautionNote,
+      slotInsights,
+    },
+  };
+}
+
+function buildFallbackEnhancement(
+  reason: AiFallbackReason
+): DailyRoutineAiEnhancement {
+  return {
+    mode: "deterministic_fallback",
+    provider: null,
+    model: null,
+    fallbackReason: reason,
+    personalizedSummary: null,
+    pollutantExplanation: null,
+    precautionNote: null,
+    slotInsights: {},
+  };
+}
+
+/**
+ * Orchestrates validated P1-C deterministic planning and optional Gemini AI personalization.
+ * Always fails closed to deterministic P1-C guidance on any configuration, network, schema, or safety issue.
+ */
+export async function buildAiEnhancedDailyRoutinePlan(
+  rawInput: unknown,
+  options?: BuildAiRoutineOptions
+): Promise<DailyRoutinePlanResponse> {
+  const context = await assembleRoutineContext(rawInput, options);
+  const deterministicPlan = buildDailyRoutinePlanFromContext(context, options);
+
+  const grounding = buildGeminiGroundingContext(context, deterministicPlan);
+  const callProvider =
+    options?.geminiProviderFn ?? requestGeminiStructuredGuidance;
+
+  const providerResult = await callProvider({
+    systemInstruction: GEMINI_ROUTINE_SYSTEM_INSTRUCTION,
+    userPrompt: JSON.stringify(grounding),
+    responseJsonSchema: GEMINI_ROUTINE_RESPONSE_SCHEMA,
+    envSource: options?.envSource,
+    timeoutMs: options?.timeoutMs,
+    fetchImpl: options?.fetchImpl,
+  });
+
+  if (!providerResult.ok) {
+    return {
+      ...deterministicPlan,
+      aiEnhancement: buildFallbackEnhancement(providerResult.reason),
+    };
+  }
+
+  const validated = validateGeminiRoutineOutput(
+    providerResult.rawText,
+    context,
+    providerResult.model
+  );
+
+  if (!validated.ok) {
+    return {
+      ...deterministicPlan,
+      aiEnhancement: buildFallbackEnhancement(validated.reason),
+    };
+  }
+
+  return {
+    ...deterministicPlan,
+    aiEnhancement: validated.enhancement,
+  };
+}

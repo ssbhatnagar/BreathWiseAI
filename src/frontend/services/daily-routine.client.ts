@@ -24,6 +24,27 @@ export type DailyRoutineFetchOutcome =
       reason: string;
     };
 
+function isValidAiEnhancement(value: unknown): boolean {
+  if (value === undefined) {
+    return true;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const ai = value as Record<string, unknown>;
+  if (ai.mode !== "ai_enhanced" && ai.mode !== "deterministic_fallback") {
+    return false;
+  }
+  if (
+    typeof ai.slotInsights !== "object" ||
+    ai.slotInsights === null ||
+    Array.isArray(ai.slotInsights)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function isValidPlanResponse(value: unknown): value is DailyRoutinePlanResponse {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -34,7 +55,8 @@ function isValidPlanResponse(value: unknown): value is DailyRoutinePlanResponse 
     typeof candidate.dailyPlan === "object" &&
     candidate.dailyPlan !== null &&
     Array.isArray(candidate.dailyPlan.slots) &&
-    Array.isArray(candidate.contextualRecommendations)
+    Array.isArray(candidate.contextualRecommendations) &&
+    isValidAiEnhancement(candidate.aiEnhancement)
   );
 }
 

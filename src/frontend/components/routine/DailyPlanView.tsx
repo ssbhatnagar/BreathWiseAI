@@ -30,7 +30,9 @@ function getShellBadgeText(
   if (data.airQualityState === "MISSING_LOCATION") return "Setup Needed";
   if (data.airQualityState === "STALE") return "Stale AQI";
   if (data.airQualityState === "UNAVAILABLE") return "AQI Unavailable";
-  return "Live CPCB";
+  return data.aiEnhancement?.mode === "ai_enhanced"
+    ? "AI Plan · Live CPCB"
+    : "Live CPCB";
 }
 
 /**
@@ -212,9 +214,51 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
           />
         ) : null}
 
+        {data?.aiEnhancement?.mode === "ai_enhanced" ? (
+          <Card
+            as="section"
+            aria-label="Personalized daily brief"
+            variant="glass"
+            padding="md"
+            className={styles.aiSummaryCard}
+          >
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>Personalized Daily Brief</h2>
+              <Badge tone="primary">AI-Personalized Guidance</Badge>
+            </div>
+            {data.aiEnhancement.personalizedSummary ? (
+              <p className={styles.actionGuidance}>
+                {data.aiEnhancement.personalizedSummary}
+              </p>
+            ) : null}
+            {data.aiEnhancement.pollutantExplanation ? (
+              <p className={styles.actionRationale}>
+                <strong>Pollutant Context:</strong>{" "}
+                {data.aiEnhancement.pollutantExplanation}
+              </p>
+            ) : null}
+            {data.aiEnhancement.precautionNote ? (
+              <p className={styles.actionRationale}>
+                <strong>Safety Note:</strong> {data.aiEnhancement.precautionNote}
+              </p>
+            ) : null}
+          </Card>
+        ) : null}
+
+        {data?.aiEnhancement?.mode === "deterministic_fallback" ? (
+          <StatusNotice
+            variant="info"
+            title="Standard Rule-Based Plan Active"
+            description="Personalized AI guidance is temporarily unavailable, so this plan uses verified rule-based guidance grounded in outdoor telemetry."
+          />
+        ) : null}
+
         {data ? (
           <>
-            <DailyPlanTimeline slots={data.dailyPlan.slots} />
+            <DailyPlanTimeline
+              slots={data.dailyPlan.slots}
+              aiEnhancement={data.aiEnhancement}
+            />
             <ContextualRecommendations items={data.contextualRecommendations} />
           </>
         ) : null}

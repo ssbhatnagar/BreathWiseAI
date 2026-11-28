@@ -160,6 +160,33 @@ export interface ProfileCompletenessSummary {
   skippedSteps: OnboardingStepKey[];
 }
 
+export type GuidanceMode = "ai_enhanced" | "deterministic_fallback";
+
+export type AiFallbackReason =
+  | "missing_api_key"
+  | "timeout"
+  | "upstream_error"
+  | "invalid_json"
+  | "schema_validation_failed"
+  | "safety_guardrail_rejected";
+
+export interface DailyPlanSlotAiInsight {
+  slotId: DailyPlanSlotId;
+  headline: string;
+  guidance: string;
+}
+
+export interface DailyRoutineAiEnhancement {
+  mode: GuidanceMode;
+  provider: "gemini" | null;
+  model: string | null;
+  fallbackReason: AiFallbackReason | null;
+  personalizedSummary: string | null;
+  pollutantExplanation: string | null;
+  precautionNote: string | null;
+  slotInsights: Partial<Record<DailyPlanSlotId, DailyPlanSlotAiInsight>>;
+}
+
 export interface DailyRoutinePlanResponse {
   engineVersion: "p1c-deterministic-v1";
   generatedAtIso: string;
@@ -175,4 +202,5 @@ export interface DailyRoutinePlanResponse {
     slots: DailyPlanSlot[];
   };
   contextualRecommendations: RecommendationItem[];
+  aiEnhancement?: DailyRoutineAiEnhancement;
 }

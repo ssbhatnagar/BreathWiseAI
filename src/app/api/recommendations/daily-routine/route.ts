@@ -1,4 +1,4 @@
-import { buildDailyRoutinePlan } from "@/backend/services/daily-routine.service";
+import { buildAiEnhancedDailyRoutinePlan } from "@/backend/services/gemini-routine.service";
 import {
   createSuccessResponse,
   withApiErrorHandling,
@@ -9,8 +9,8 @@ import { ValidationError } from "@/shared/utils/errors";
 export const dynamic = "force-dynamic";
 
 /**
- * Server-side P1-C deterministic daily routine recommendation endpoint.
- * Reuses P1-A outdoor telemetry resolution without persisting client data.
+ * Server-side daily routine recommendation endpoint combining P1-C deterministic grounding
+ * with optional P1-D Gemini AI personalization and mandatory fail-closed fallback.
  */
 export const POST = withApiErrorHandling(async (request: Request) => {
   let body: unknown;
@@ -20,7 +20,7 @@ export const POST = withApiErrorHandling(async (request: Request) => {
     throw new ValidationError("Invalid JSON request body.");
   }
 
-  const data = await buildDailyRoutinePlan(body);
+  const data = await buildAiEnhancedDailyRoutinePlan(body);
 
   return createSuccessResponse(data, HTTP_STATUS.OK, {
     "Cache-Control": "no-store",

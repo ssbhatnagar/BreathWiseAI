@@ -96,3 +96,40 @@ export function getOpenAqApiKey(
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
+
+export const DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest";
+const SAFE_GEMINI_MODEL_PATTERN = /^[a-zA-Z0-9._-]{1,64}$/;
+
+/**
+ * Reads the server-only Gemini API key cleanly without throwing or exposing env values.
+ */
+export function getGeminiApiKey(
+  envSource: Record<string, string | undefined> = process.env
+): string | null {
+  const raw = envSource.GEMINI_API_KEY;
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Resolves the optional server-only Gemini model override with a validated safe default.
+ */
+export function getGeminiModel(
+  envSource: Record<string, string | undefined> = process.env
+): string {
+  const raw = envSource.GEMINI_MODEL;
+  if (typeof raw !== "string") {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  if (!SAFE_GEMINI_MODEL_PATTERN.test(trimmed)) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return trimmed;
+}
