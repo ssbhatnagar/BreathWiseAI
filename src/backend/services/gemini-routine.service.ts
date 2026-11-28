@@ -4,6 +4,7 @@ import {
 } from "@/backend/providers/gemini.provider";
 import { buildDailyRoutinePlanFromContext } from "@/backend/services/daily-routine.service";
 import { buildIndoorGuidance } from "@/backend/services/indoor-guidance.service";
+import { buildSustainabilityGuidance } from "@/backend/services/sustainability.service";
 import {
   assembleRoutineContext,
   type AssembleRoutineContextOptions,
@@ -18,6 +19,7 @@ import type {
   DailyPlanSlotId,
   DailyRoutineAiEnhancement,
   DailyRoutinePlanResponse,
+  DailySustainabilityGuidanceResponse,
   HomeContextStatus,
   IndoorGuidanceCategory,
   OnboardingStepKey,
@@ -27,6 +29,9 @@ import type {
   RoutineHouseholdInput,
   RoutineLifestyleInput,
   RoutineLocationContextSummary,
+  SustainabilityCategory,
+  SustainabilityContextStatus,
+  SustainabilityImpactStatus,
 } from "@/shared/types/routine";
 
 const VALID_SLOT_IDS: readonly DailyPlanSlotId[] = [
@@ -43,6 +48,14 @@ const VALID_INDOOR_CATEGORIES: readonly IndoorGuidanceCategory[] = [
   "emission_source",
 ];
 
+const VALID_SUSTAINABILITY_CATEGORIES: readonly SustainabilityCategory[] = [
+  "public_transport",
+  "carpool",
+  "trip_consolidation",
+  "sustainable_home",
+  "lifestyle",
+];
+
 const ALLOWED_TOP_KEYS = new Set([
   "personalizedSummary",
   "pollutantExplanation",
@@ -50,7 +63,15 @@ const ALLOWED_TOP_KEYS = new Set([
   "slotInsights",
   "indoorSummary",
   "indoorCategoryNotes",
+  "sustainabilitySummary",
+  "sustainabilityCategoryNotes",
 ]);
+
+const MEASURED_CO2_CLAIM_PATTERN =
+  /\b(?:measured\s+(?:co2e?|carbon|emission)|verified\s+(?:carbon\s+)?offset|actually\s+(?:saved|reduced)|actual\s+(?:co2e?|carbon)\s+reduction|guaranteed\s+(?:emission|carbon)\s+reduction)\b/i;
+
+const CO2_QUANTITY_PATTERN =
+  /\b(\d+(?:\.\d+)?)\s*(?:kg\s*co2e?|kilograms?\s*(?:of\s*)?co2e?|g\s*co2e?(?:\/p?km)?|grams?\s*(?:of\s*)?co2e?|%\s*(?:co2e?|carbon|emissions?))\b/gi;
 
 const MEDICAL_CLAIM_PATTERN =
   /\b(diagnos(?:e|is|ing)|prescrib(?:e|ed|ing)|dosage|medication dose|start taking|stop taking|cure|treat(?:ing|ment)?\s+(?:your\s+)?(?:asthma|disease|condition)|clinical diagnosis)\b/i;
@@ -131,6 +152,21 @@ export interface GeminiRoutineGroundingContext {
       title: string;
     }>;
   } | null;
+  deterministicSustainability?: {
+    summaryHeadline: string;
+    contextStatus: SustainabilityContextStatus;
+    confirmedInputs: string[];
+    recommendations: Array<{
+      category: SustainabilityCategory;
+      severity: string;
+      title: string;
+    }>;
+    impactEstimate: {
+      status: SustainabilityImpactStatus;
+      estimatedSavingsKgCo2: number | null;
+      unit: string | null;
+    };
+  } | null;
 }
 
 export interface BuildAiRoutineOptions extends AssembleRoutineContextOptions {
@@ -154,6 +190,7 @@ const GEMINI_ROUTINE_SYSTEM_INSTRUCTION = [
   "Safety rules: NEVER invent or alter AQI numbers, pollutant values, routes, travel durations, ETAs, or ungrounded clock times.",
   "NEVER make medical diagnoses, prescribe medication/dosages, claim indoor AQI was measured, claim a purifier guarantees safe indoor air or invent filter schedules, or state estimated reductions as measured results.",
   "When deterministicIndoor is present, concisely explain its approved precautions in indoorSummary and optional indoorCategoryNotes grounded strictly in confirmedPreferences.home (never assuming skipped or unconfirmed home settings).",
+  "When deterministicSustainability is present, concisely summarize its approved sustainable alternatives in sustainabilitySummary and optional sustainabilityCategoryNotes without altering deterministic kg CO2 numbers, inventing emission factors, or claiming measured CO2 reductions.",
   "If airQuality.state is UNAVAILABLE or MISSING_LOCATION, or airQuality.canReferenceNumericAqi is false, explicitly acknowledge unavailable live readings and never fabricate a numeric AQI.",
   "If airQuality.state is STALE, clearly keep stale-reading caution and never claim real-time freshness.",
   "If airQuality.severityTier is SEVERE, reinforce indoor precautions and never encourage outdoor exercise.",
@@ -202,6 +239,23 @@ export const GEMINI_ROUTINE_RESPONSE_SCHEMA: Record<string, unknown> = {
         },
       },
     },
+    sustainabilitySummary: { type: ["string", "null"] },
+    sustainabilityCategoryNotes: {
+      type: "array",
+      maxItems: 5,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["category", "note"],
+        properties: {
+          category: {
+            type: "string",
+            enum: [...VALID_SUSTAINABILITY_CATEGORIES],
+          },
+          note: { type: "string" },
+        },
+      },
+    },
   },
 };
 
@@ -216,7 +270,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 export function buildGeminiGroundingContext(
   context: AssembledRoutineContext,
   deterministicPlan: DailyRoutinePlanResponse,
-  indoorGuidance?: DailyIndoorGuidanceResponse
+  indoorGuidance?: DailyIndoorGuidanceResponse,
+  sustainabilityGuidance?: DailySustainabilityGuidanceResponse
 ): GeminiRoutineGroundingContext {
   const aq = context.airQuality;
   const canReferenceNumericAqi =
@@ -280,6 +335,26 @@ export function buildGeminiGroundingContext(
               severity: rec.severity,
               title: rec.title,
             })),
+          },
+        }
+      : {}),
+    ...(sustainabilityGuidance
+      ? {
+          deterministicSustainability: {
+            summaryHeadline: sustainabilityGuidance.summaryHeadline,
+            contextStatus: sustainabilityGuidance.contextStatus,
+            confirmedInputs: sustainabilityGuidance.confirmedInputs,
+            recommendations: sustainabilityGuidance.recommendations.map((rec) => ({
+              category: rec.category,
+              severity: rec.severity,
+              title: rec.title,
+            })),
+            impactEstimate: {
+              status: sustainabilityGuidance.impactEstimate.status,
+              estimatedSavingsKgCo2:
+                sustainabilityGuidance.impactEstimate.estimatedSavingsKgCo2,
+              unit: sustainabilityGuidance.impactEstimate.unit,
+            },
           },
         }
       : {}),
@@ -349,9 +424,49 @@ function hasInvalidAqiReference(
   return aqiNumbers.some((num) => num !== verifiedAqi);
 }
 
+function hasInvalidCo2Quantity(
+  text: string,
+  sustainabilityGuidance?: DailySustainabilityGuidanceResponse
+): boolean {
+  const matches = Array.from(text.matchAll(CO2_QUANTITY_PATTERN));
+  if (matches.length === 0) {
+    return false;
+  }
+
+  const estimate = sustainabilityGuidance?.impactEstimate;
+  if (!estimate || estimate.status !== "calculated") {
+    return true;
+  }
+
+  const allowedValues = new Set<number>();
+  if (estimate.estimatedSavingsKgCo2 !== null) {
+    allowedValues.add(estimate.estimatedSavingsKgCo2);
+  }
+  for (const scenario of estimate.scenarios) {
+    allowedValues.add(scenario.estimatedSavingsKgCo2);
+    allowedValues.add(scenario.baselineFactorKgPerKm);
+    allowedValues.add(scenario.alternativeFactorKgPerKm);
+  }
+  for (const ref of estimate.factorReferences) {
+    allowedValues.add(ref.factorKgCo2PerKm);
+  }
+
+  for (const match of matches) {
+    const num = Number(match[1]);
+    const isPermitted = Array.from(allowedValues).some(
+      (allowed) => Math.abs(num - allowed) < 0.001
+    );
+    if (!isPermitted || match[0].includes("%")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function violatesSafetyGuardrails(
   texts: string[],
-  context: AssembledRoutineContext
+  context: AssembledRoutineContext,
+  sustainabilityGuidance?: DailySustainabilityGuidanceResponse
 ): boolean {
   const confirmedDeparture = context.profile.routine?.departureWindow;
 
@@ -361,10 +476,12 @@ function violatesSafetyGuardrails(
       INDOOR_AQI_CLAIM_PATTERN.test(text) ||
       PURIFIER_GUARANTEE_PATTERN.test(text) ||
       ESTIMATED_AS_MEASURED_PATTERN.test(text) ||
+      MEASURED_CO2_CLAIM_PATTERN.test(text) ||
       ROUTE_OR_ETA_PATTERN.test(text) ||
       GPS_DECIMAL_PATTERN.test(text) ||
       hasInventedClockTime(text, confirmedDeparture) ||
-      hasInvalidAqiReference(text, context)
+      hasInvalidAqiReference(text, context) ||
+      hasInvalidCo2Quantity(text, sustainabilityGuidance)
     ) {
       return true;
     }
@@ -387,6 +504,36 @@ function violatesSafetyGuardrails(
   return false;
 }
 
+function parseCategoryNotes<T extends string>(
+  rawNotes: unknown,
+  allowedCategories: readonly T[]
+): Partial<Record<T, string>> | null {
+  const result: Partial<Record<T, string>> = {};
+  if (rawNotes === undefined) {
+    return result;
+  }
+  if (!Array.isArray(rawNotes) || rawNotes.length > allowedCategories.length) {
+    return null;
+  }
+  const seen = new Set<T>();
+  for (const entry of rawNotes) {
+    if (!isPlainRecord(entry)) {
+      return null;
+    }
+    const category = entry.category as T;
+    if (!allowedCategories.includes(category) || seen.has(category)) {
+      return null;
+    }
+    const note = validateNonEmptyText(entry.note, 10, 260);
+    if (!note) {
+      return null;
+    }
+    seen.add(category);
+    result[category] = note;
+  }
+  return result;
+}
+
 export type ValidateGeminiOutputResult =
   | {
       ok: true;
@@ -403,13 +550,14 @@ export type ValidateGeminiOutputResult =
     };
 
 /**
- * Validates raw Gemini JSON output strictly at the server boundary and checks all P1-D
- * safety and grounding invariants before accepting the AI enhancement.
+ * Validates raw Gemini JSON output strictly at the server boundary and checks all P1-D,
+ * P2, and P3 safety and grounding invariants before accepting the AI enhancement.
  */
 export function validateGeminiRoutineOutput(
   rawText: string,
   context: AssembledRoutineContext,
-  model: string | null = null
+  model: string | null = null,
+  sustainabilityGuidance?: DailySustainabilityGuidanceResponse
 ): ValidateGeminiOutputResult {
   let parsed: unknown;
   try {
@@ -492,34 +640,31 @@ export function validateGeminiRoutineOutput(
     }
   }
 
-  const indoorCategoryNotes: Partial<Record<IndoorGuidanceCategory, string>> =
-    {};
-  if (parsed.indoorCategoryNotes !== undefined) {
-    if (
-      !Array.isArray(parsed.indoorCategoryNotes) ||
-      parsed.indoorCategoryNotes.length > 4
-    ) {
+  let sustainabilitySummary: string | null = null;
+  if (
+    parsed.sustainabilitySummary !== null &&
+    parsed.sustainabilitySummary !== undefined
+  ) {
+    sustainabilitySummary = validateNonEmptyText(
+      parsed.sustainabilitySummary,
+      10,
+      350
+    );
+    if (!sustainabilitySummary) {
       return { ok: false, reason: "schema_validation_failed" };
     }
-    const seenCategories = new Set<IndoorGuidanceCategory>();
-    for (const entry of parsed.indoorCategoryNotes) {
-      if (!isPlainRecord(entry)) {
-        return { ok: false, reason: "schema_validation_failed" };
-      }
-      const category = entry.category as IndoorGuidanceCategory;
-      if (
-        !VALID_INDOOR_CATEGORIES.includes(category) ||
-        seenCategories.has(category)
-      ) {
-        return { ok: false, reason: "schema_validation_failed" };
-      }
-      const note = validateNonEmptyText(entry.note, 10, 260);
-      if (!note) {
-        return { ok: false, reason: "schema_validation_failed" };
-      }
-      seenCategories.add(category);
-      indoorCategoryNotes[category] = note;
-    }
+  }
+
+  const indoorCategoryNotes = parseCategoryNotes(
+    parsed.indoorCategoryNotes,
+    VALID_INDOOR_CATEGORIES
+  );
+  const sustainabilityCategoryNotes = parseCategoryNotes(
+    parsed.sustainabilityCategoryNotes,
+    VALID_SUSTAINABILITY_CATEGORIES
+  );
+  if (!indoorCategoryNotes || !sustainabilityCategoryNotes) {
+    return { ok: false, reason: "schema_validation_failed" };
   }
 
   const allTexts = [
@@ -527,7 +672,11 @@ export function validateGeminiRoutineOutput(
     precautionNote,
     ...(pollutantExplanation ? [pollutantExplanation] : []),
     ...(indoorSummary ? [indoorSummary] : []),
+    ...(sustainabilitySummary ? [sustainabilitySummary] : []),
     ...Object.values(indoorCategoryNotes).filter(
+      (v): v is string => typeof v === "string"
+    ),
+    ...Object.values(sustainabilityCategoryNotes).filter(
       (v): v is string => typeof v === "string"
     ),
     ...Object.values(slotInsights).flatMap((slot) =>
@@ -535,7 +684,7 @@ export function validateGeminiRoutineOutput(
     ),
   ];
 
-  if (violatesSafetyGuardrails(allTexts, context)) {
+  if (violatesSafetyGuardrails(allTexts, context, sustainabilityGuidance)) {
     return { ok: false, reason: "safety_guardrail_rejected" };
   }
 
@@ -553,6 +702,10 @@ export function validateGeminiRoutineOutput(
       ...(indoorSummary !== null ? { indoorSummary } : {}),
       ...(Object.keys(indoorCategoryNotes).length > 0
         ? { indoorCategoryNotes }
+        : {}),
+      ...(sustainabilitySummary !== null ? { sustainabilitySummary } : {}),
+      ...(Object.keys(sustainabilityCategoryNotes).length > 0
+        ? { sustainabilityCategoryNotes }
         : {}),
     },
   };
@@ -575,7 +728,8 @@ function buildFallbackEnhancement(
 
 /**
  * Orchestrates validated P1-C deterministic planning, P2 deterministic indoor guidance,
- * and optional Gemini AI personalization. Always fails closed to deterministic P1-C + P2 output.
+ * P3 deterministic sustainability guidance, and optional Gemini AI personalization.
+ * Always fails closed to deterministic P1-C + P2 + P3 output.
  */
 export async function buildAiEnhancedDailyRoutinePlan(
   rawInput: unknown,
@@ -584,11 +738,13 @@ export async function buildAiEnhancedDailyRoutinePlan(
   const context = await assembleRoutineContext(rawInput, options);
   const deterministicPlan = buildDailyRoutinePlanFromContext(context, options);
   const indoorGuidance = buildIndoorGuidance(context);
+  const sustainabilityGuidance = buildSustainabilityGuidance(context);
 
   const grounding = buildGeminiGroundingContext(
     context,
     deterministicPlan,
-    indoorGuidance
+    indoorGuidance,
+    sustainabilityGuidance
   );
   const callProvider =
     options?.geminiProviderFn ?? requestGeminiStructuredGuidance;
@@ -606,6 +762,7 @@ export async function buildAiEnhancedDailyRoutinePlan(
     return {
       ...deterministicPlan,
       indoorGuidance,
+      sustainabilityGuidance,
       aiEnhancement: buildFallbackEnhancement(providerResult.reason),
     };
   }
@@ -613,13 +770,15 @@ export async function buildAiEnhancedDailyRoutinePlan(
   const validated = validateGeminiRoutineOutput(
     providerResult.rawText,
     context,
-    providerResult.model
+    providerResult.model,
+    sustainabilityGuidance
   );
 
   if (!validated.ok) {
     return {
       ...deterministicPlan,
       indoorGuidance,
+      sustainabilityGuidance,
       aiEnhancement: buildFallbackEnhancement(validated.reason),
     };
   }
@@ -627,6 +786,7 @@ export async function buildAiEnhancedDailyRoutinePlan(
   return {
     ...deterministicPlan,
     indoorGuidance,
+    sustainabilityGuidance,
     aiEnhancement: validated.enhancement,
   };
 }

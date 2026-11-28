@@ -13,6 +13,7 @@ import {
 import type {
   DailyRoutinePlanRequest,
   DailyRoutinePlanResponse,
+  SustainabilityInput,
 } from "@/shared/types/routine";
 
 export type DailyRoutineUiStatus = "loading" | "refreshing" | "ready" | "error";
@@ -29,6 +30,8 @@ export interface UseDailyRoutinePlanResult {
   data: DailyRoutinePlanResponse | null;
   errorReason: string | null;
   refresh: () => Promise<void>;
+  sustainabilityInput: SustainabilityInput | undefined;
+  updateSustainabilityInput: (nextInput: SustainabilityInput | undefined) => void;
 }
 
 /**
@@ -42,6 +45,9 @@ export function useDailyRoutinePlan(
   const [status, setStatus] = useState<DailyRoutineUiStatus>("loading");
   const [data, setData] = useState<DailyRoutinePlanResponse | null>(null);
   const [errorReason, setErrorReason] = useState<string | null>(null);
+  const [sustainabilityInput, setSustainabilityInput] = useState<
+    SustainabilityInput | undefined
+  >(undefined);
 
   const optionsRef = useRef(options);
   const isMountedRef = useRef(true);
@@ -65,6 +71,7 @@ export function useDailyRoutinePlan(
   const requestPayload: DailyRoutinePlanRequest = {
     location: session.selectedLocation,
     profile: confirmedProfile,
+    ...(sustainabilityInput ? { sustainabilityInput } : {}),
   };
   const requestKey = JSON.stringify(requestPayload);
   const requestRef = useRef(requestPayload);
@@ -129,5 +136,7 @@ export function useDailyRoutinePlan(
     data,
     errorReason,
     refresh,
+    sustainabilityInput,
+    updateSustainabilityInput: setSustainabilityInput,
   };
 }

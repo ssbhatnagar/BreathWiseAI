@@ -16,6 +16,7 @@ import type { DailyRoutinePlanResponse } from "@/shared/types/routine";
 import { ContextualRecommendations } from "./ContextualRecommendations";
 import { DailyPlanTimeline } from "./DailyPlanTimeline";
 import { IndoorGuidanceSection } from "./IndoorGuidanceSection";
+import { SustainabilitySection } from "./SustainabilitySection";
 import styles from "./DailyPlanView.module.css";
 
 export interface DailyPlanViewProps {
@@ -42,8 +43,14 @@ function getShellBadgeText(
  */
 export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
   const session = useOnboardingSession();
-  const { status, data, errorReason, refresh } =
-    useDailyRoutinePlan(routineOptions);
+  const {
+    status,
+    data,
+    errorReason,
+    refresh,
+    sustainabilityInput,
+    updateSustainabilityInput,
+  } = useDailyRoutinePlan(routineOptions);
 
   const shellBadge = getShellBadgeText(status, data);
 
@@ -269,6 +276,15 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
               <IndoorGuidanceSection
                 indoorGuidance={data.indoorGuidance}
                 aiEnhancement={data.aiEnhancement}
+              />
+            ) : null}
+            {data.sustainabilityGuidance ? (
+              <SustainabilitySection
+                sustainabilityGuidance={data.sustainabilityGuidance}
+                aiEnhancement={data.aiEnhancement}
+                sustainabilityInput={sustainabilityInput}
+                isRefreshing={status === "refreshing"}
+                onEstimateImpact={updateSustainabilityInput}
               />
             ) : null}
             <ContextualRecommendations items={data.contextualRecommendations} />

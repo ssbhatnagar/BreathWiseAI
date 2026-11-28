@@ -140,6 +140,7 @@ export interface RoutineProfileInput {
 export interface DailyRoutinePlanRequest {
   location?: UserLocation | null;
   profile?: RoutineProfileInput | null;
+  sustainabilityInput?: SustainabilityInput | null;
 }
 
 export type DailyPlanSlotId = "morning" | "commute" | "daytime" | "evening";
@@ -253,6 +254,102 @@ export interface DailyIndoorGuidanceResponse {
   recommendations: IndoorGuidanceRecommendation[];
 }
 
+export type SustainabilityCategory =
+  | "public_transport"
+  | "carpool"
+  | "trip_consolidation"
+  | "sustainable_home"
+  | "lifestyle";
+
+export interface SustainabilityRecommendation {
+  id: string;
+  ruleId: string;
+  category: SustainabilityCategory;
+  severity: RecommendationSeverity;
+  priorityScore: number;
+  title: string;
+  guidance: string;
+  rationale: string;
+  cautionTag?: RecommendationCautionTag;
+  dedupeKey: string;
+}
+
+export type SustainabilityContextStatus =
+  | "confirmed"
+  | "partial"
+  | "skipped"
+  | "not_provided";
+
+export type SustainabilityImpactStatus =
+  | "calculated"
+  | "missing_distance"
+  | "zero_or_invalid_distance"
+  | "missing_commute_mode"
+  | "already_low_emission"
+  | "missing_emission_factor";
+
+export interface SustainabilityInput {
+  commuteDistanceKm?: number;
+  isRoundTrip?: boolean;
+  carpoolOccupants?: number;
+}
+
+export interface SustainabilityEmissionFactorReference {
+  modeLabel: string;
+  factorKgCo2PerKm: number;
+  unit:
+    | "kg CO2 / vehicle-km"
+    | "kg CO2 / pax-km"
+    | "kg CO2 / vehicle-km (operational only)";
+  boundary: "operational_ttw" | "operational_active_travel";
+  source: string;
+  sourceUrl: string;
+  pageOrTable: string;
+  referenceYear: string;
+  notes: string;
+}
+
+export interface SustainabilityScenarioComparison {
+  id: "public_transit" | "carpool" | "trip_avoidance";
+  label: string;
+  baselineScenario: string;
+  alternativeScenario: string;
+  baselineFactorKgPerKm: number;
+  alternativeFactorKgPerKm: number;
+  baselineUnit: "kg CO2 / vehicle-km" | "kg CO2 / pax-km";
+  alternativeUnit: "kg CO2 / vehicle-km" | "kg CO2 / pax-km";
+  estimatedSavingsKgCo2: number;
+  unit: "kg CO2";
+  explanation: string;
+}
+
+export interface SustainabilityImpactEstimate {
+  status: SustainabilityImpactStatus;
+  isEstimate: true;
+  measurementLabel: "Estimated Potential Savings — Not Measured CO2 Reduction";
+  reason: string | null;
+  baselineMode: CommuteModeOption | null;
+  effectiveDistanceKm: number | null;
+  isRoundTrip: boolean;
+  carpoolOccupants: number;
+  primaryScenarioId: SustainabilityScenarioComparison["id"] | null;
+  estimatedSavingsKgCo2: number | null;
+  unit: "kg CO2" | null;
+  assumptions: string[];
+  factorReferences: SustainabilityEmissionFactorReference[];
+  scenarios: SustainabilityScenarioComparison[];
+}
+
+export interface DailySustainabilityGuidanceResponse {
+  engineVersion: "p3-deterministic-v1";
+  summaryHeadline: string;
+  estimateDisclaimer: string;
+  contextStatus: SustainabilityContextStatus;
+  confirmedInputs: string[];
+  recommendations: SustainabilityRecommendation[];
+  impactEstimate: SustainabilityImpactEstimate;
+}
+
 export interface DailyRoutineAiEnhancement {
   mode: GuidanceMode;
   provider: "gemini" | null;
@@ -264,6 +361,8 @@ export interface DailyRoutineAiEnhancement {
   slotInsights: Partial<Record<DailyPlanSlotId, DailyPlanSlotAiInsight>>;
   indoorSummary?: string | null;
   indoorCategoryNotes?: Partial<Record<IndoorGuidanceCategory, string>>;
+  sustainabilitySummary?: string | null;
+  sustainabilityCategoryNotes?: Partial<Record<SustainabilityCategory, string>>;
 }
 
 export interface DailyRoutinePlanResponse {
@@ -282,5 +381,6 @@ export interface DailyRoutinePlanResponse {
   };
   contextualRecommendations: RecommendationItem[];
   indoorGuidance?: DailyIndoorGuidanceResponse;
+  sustainabilityGuidance?: DailySustainabilityGuidanceResponse;
   aiEnhancement?: DailyRoutineAiEnhancement;
 }

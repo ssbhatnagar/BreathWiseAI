@@ -10,6 +10,7 @@ import type {
   ProfileCompletenessSummary,
   RoutineAirQualityState,
   RoutineLocationContextSummary,
+  SustainabilityInput,
 } from "@/shared/types/routine";
 import {
   validateDailyRoutineRequest,
@@ -29,6 +30,7 @@ export interface AssembledRoutineContext {
   sensitiveGroupFlags: Required<SensitiveGroupFlags>;
   profile: ValidatedDailyRoutineRequest["profile"];
   profileCompleteness: ProfileCompletenessSummary;
+  sustainabilityInput?: SustainabilityInput;
 }
 
 function projectSensitiveGroupFlags(
@@ -153,7 +155,8 @@ export async function assembleRoutineContext(
   rawInput: unknown,
   options?: AssembleRoutineContextOptions
 ): Promise<AssembledRoutineContext> {
-  const { location, profile } = validateDailyRoutineRequest(rawInput);
+  const { location, profile, sustainabilityInput } =
+    validateDailyRoutineRequest(rawInput);
   const sensitiveGroupFlags = projectSensitiveGroupFlags(profile);
 
   let airQuality: AirQualityResponse | null = null;
@@ -193,5 +196,6 @@ export async function assembleRoutineContext(
     sensitiveGroupFlags,
     profile,
     profileCompleteness: computeProfileCompleteness(Boolean(location), profile),
+    ...(sustainabilityInput ? { sustainabilityInput } : {}),
   };
 }

@@ -59,6 +59,22 @@ function isValidIndoorGuidance(value: unknown): boolean {
   );
 }
 
+function isValidSustainabilityGuidance(value: unknown): boolean {
+  if (value === undefined) {
+    return true;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const sustainability = value as Record<string, unknown>;
+  return (
+    sustainability.engineVersion === "p3-deterministic-v1" &&
+    Array.isArray(sustainability.recommendations) &&
+    typeof sustainability.impactEstimate === "object" &&
+    sustainability.impactEstimate !== null
+  );
+}
+
 function isValidPlanResponse(value: unknown): value is DailyRoutinePlanResponse {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -71,7 +87,8 @@ function isValidPlanResponse(value: unknown): value is DailyRoutinePlanResponse 
     Array.isArray(candidate.dailyPlan.slots) &&
     Array.isArray(candidate.contextualRecommendations) &&
     isValidAiEnhancement(candidate.aiEnhancement) &&
-    isValidIndoorGuidance(candidate.indoorGuidance)
+    isValidIndoorGuidance(candidate.indoorGuidance) &&
+    isValidSustainabilityGuidance(candidate.sustainabilityGuidance)
   );
 }
 

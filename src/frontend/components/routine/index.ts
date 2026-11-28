@@ -11,3 +11,7 @@ export {
   IndoorGuidanceSection,
   type IndoorGuidanceSectionProps,
 } from "./IndoorGuidanceSection";
+export {
+  SustainabilitySection,
+  type SustainabilitySectionProps,
+} from "./SustainabilitySection";

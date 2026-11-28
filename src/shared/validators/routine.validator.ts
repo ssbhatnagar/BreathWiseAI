@@ -17,11 +17,15 @@ import {
   type RoutineHouseholdInput,
   type RoutineLifestyleInput,
   type RoutineProfileInput,
+  type SustainabilityInput,
 } from "@/shared/types/routine";
 import { ValidationError } from "@/shared/utils/errors";
 import { validateUserLocation } from "@/shared/validators/location.validator";
 
 const MAX_MEMBER_COUNT = 12;
+const MAX_COMMUTE_DISTANCE_KM = 200;
+const MIN_CARPOOL_OCCUPANTS = 2;
+const MAX_CARPOOL_OCCUPANTS = 6;
 
 export interface ValidatedDailyRoutineRequest {
   location: UserLocation | null;
@@ -29,6 +33,7 @@ export interface ValidatedDailyRoutineRequest {
     Pick<RoutineProfileInput, "skippedSteps" | "fieldProvenance">
   > &
     Omit<RoutineProfileInput, "skippedSteps" | "fieldProvenance">;
+  sustainabilityInput?: SustainabilityInput;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -314,6 +319,63 @@ function validateRoutineFields(
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
+function validateSustainabilityInput(
+  raw: unknown
+): SustainabilityInput | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (!isPlainRecord(raw)) {
+    throw new ValidationError(
+      "Invalid sustainabilityInput payload. Expected an object.",
+      { field: "sustainabilityInput" }
+    );
+  }
+
+  const normalized: SustainabilityInput = {};
+
+  if (raw.commuteDistanceKm !== undefined) {
+    if (
+      typeof raw.commuteDistanceKm !== "number" ||
+      !Number.isFinite(raw.commuteDistanceKm) ||
+      raw.commuteDistanceKm < 0 ||
+      raw.commuteDistanceKm > MAX_COMMUTE_DISTANCE_KM
+    ) {
+      throw new ValidationError(
+        `Invalid commuteDistanceKm. Expected a finite number between 0 and ${MAX_COMMUTE_DISTANCE_KM}.`,
+        { field: "sustainabilityInput.commuteDistanceKm" }
+      );
+    }
+    normalized.commuteDistanceKm = raw.commuteDistanceKm;
+  }
+
+  if (raw.isRoundTrip !== undefined) {
+    if (typeof raw.isRoundTrip !== "boolean") {
+      throw new ValidationError("Invalid isRoundTrip. Expected a boolean.", {
+        field: "sustainabilityInput.isRoundTrip",
+      });
+    }
+    normalized.isRoundTrip = raw.isRoundTrip;
+  }
+
+  if (raw.carpoolOccupants !== undefined) {
+    if (
+      typeof raw.carpoolOccupants !== "number" ||
+      !Number.isInteger(raw.carpoolOccupants) ||
+      raw.carpoolOccupants < MIN_CARPOOL_OCCUPANTS ||
+      raw.carpoolOccupants > MAX_CARPOOL_OCCUPANTS
+    ) {
+      throw new ValidationError(
+        `Invalid carpoolOccupants. Expected an integer between ${MIN_CARPOOL_OCCUPANTS} and ${MAX_CARPOOL_OCCUPANTS}.`,
+        { field: "sustainabilityInput.carpoolOccupants" }
+      );
+    }
+    normalized.carpoolOccupants = raw.carpoolOccupants;
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
 /**
  * Validates and normalizes an untrusted daily-routine recommendation request,
  * rejecting malformed payloads and stripping untouched defaults or skipped onboarding steps.
@@ -331,6 +393,9 @@ export function validateDailyRoutineRequest(
     input.location === undefined || input.location === null
       ? null
       : validateUserLocation(input.location);
+  const sustainabilityInput = validateSustainabilityInput(
+    input.sustainabilityInput
+  );
 
   if (input.profile === undefined || input.profile === null) {
     return {
@@ -339,6 +404,7 @@ export function validateDailyRoutineRequest(
         skippedSteps: [],
         fieldProvenance: {},
       },
+      ...(sustainabilityInput ? { sustainabilityInput } : {}),
     };
   }
 
@@ -377,5 +443,6 @@ export function validateDailyRoutineRequest(
       skippedSteps,
       fieldProvenance,
     },
+    ...(sustainabilityInput ? { sustainabilityInput } : {}),
   };
 }
