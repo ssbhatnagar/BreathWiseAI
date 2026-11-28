@@ -1,0 +1,116 @@
+{
+  "project": "BreatheWise AI",
+  "challenge": "HackToSkill PromptWars Virtual Challenge 06",
+  "executionDate": "2026-11-29",
+  "repository": {
+    "branch": "main",
+    "remote": "origin/main",
+    "baselineCommit": "68cfce638ff77f5ae2648dca81096c507b9ba081",
+    "targetHandoffCommitMessage": "chore(release): finalize Phase 6 accessibility, performance, and QA handoff",
+    "nodeVersion": "v26.13.1",
+    "npmVersion": "11.20.0",
+    "declaredEnginesNode": "26.x"
+  },
+  "finalReadinessStatus": "CONDITIONALLY_READY",
+  "excludedScope": [
+    "security_remediation",
+    "security_headers",
+    "api_rate_limiting",
+    "credential_rotation",
+    "new_security_audit"
+  ],
+  "testCategories": {
+    "jestTotal": { "suites": 61, "passedSuites": 61, "failedSuites": 0, "tests": 495, "passedTests": 495, "failedTests": 0, "skippedTests": 0, "durationSeconds": 175.757, "status": "PASSED" },
+    "jestBreakdownSuites": { "unitLogicTs": 31, "componentUiTsx": 20, "integration": 10 },
+    "playwrightE2E": { "suites": 8, "totalTests": 46, "passed": 46, "failed": 0, "skipped": 0, "durationMinutes": 3.8, "engine": "chromium-1255", "status": "PASSED" },
+    "crossBrowser": {
+      "chromium": "PASSED (46/46)",
+      "firefox": "BLOCKED (browser binary not installed locally)",
+      "webkit": "BLOCKED (browser binary not installed locally)"
+    },
+    "typescript": { "command": "npm run typecheck", "errors": 0, "status": "PASSED" },
+    "eslint": { "command": "npm run lint", "errors": 0, "warnings": 0, "status": "PASSED" }
+  },
+  "coverage": {
+    "tool": "jest (v8)",
+    "thresholdPercent": 95,
+    "statementsPercent": 99.39,
+    "branchesPercent": 95.2,
+    "functionsPercent": 99.74,
+    "linesPercent": 99.39,
+    "allThresholdsMet": true,
+    "lcovPath": "coverage/lcov.info"
+  },
+  "accessibility": {
+    "standard": "WCAG 2.2 AA",
+    "routesAudited": [
+      "/",
+      "/onboarding/welcome",
+      "/onboarding/location",
+      "/onboarding/household",
+      "/onboarding/home",
+      "/onboarding/routine",
+      "/onboarding/review",
+      "/onboarding/completion",
+      "/daily-plan"
+    ],
+    "axeViolationsAcrossAllRoutes": 0,
+    "sub44PxInteractiveControlsRemaining": 0,
+    "skipLinksAndMainTargetVerified": true,
+    "keyboardComboboxVerified": true,
+    "responsiveWidthsPx": [320, 375, 390, 425, 768, 1024, 1280, 1440],
+    "horizontalOverflowDetected": false
+  },
+  "sonarCloud": {
+    "organization": "ssbhatnagar",
+    "projectKey": "ssbhatnagar_BreathWiseAI",
+    "workflowConfigured": true,
+    "remoteStatus": "BLOCKED_PRIVATE_AUTH_UNAVAILABLE",
+    "qualityGate": "NOT_AVAILABLE"
+  },
+  "performance": {
+    "bundleChunksCount": 15,
+    "bundleTotalBytes": 776601,
+    "previousBaselineBytes": 800788,
+    "boundedCacheMaxEntries": 100,
+    "openAqConcurrentInspection": true,
+    "localLoadBenchmark": {
+      "totalRequests": 250,
+      "concurrency": 10,
+      "roundsPerEndpoint": 5,
+      "failures": 0,
+      "endpoints": [
+        { "endpoint": "GET /api/health", "p50Ms": 23, "p95Ms": 43, "maxMs": 56 },
+        { "endpoint": "GET /", "p50Ms": 17, "p95Ms": 35, "maxMs": 46 },
+        { "endpoint": "GET /onboarding/welcome", "p50Ms": 16, "p95Ms": 28, "maxMs": 32 },
+        { "endpoint": "GET /daily-plan", "p50Ms": 16, "p95Ms": 28, "maxMs": 33 },
+        { "endpoint": "POST /api/recommendations/daily-routine", "p50Ms": 19, "p95Ms": 35, "maxMs": 43 }
+      ]
+    }
+  },
+  "productionAndProviders": {
+    "nextBuildStatus": "PASSED",
+    "staticAndDynamicRoutes": 12,
+    "productionStartupHttp200Verified": true,
+    "vercelCompatible": true,
+    "configuredLocalEnvKeyNames": ["MAPPLS_REST_KEY", "GEONAMES_USERNAME", "DATA_GOV_IN_API_KEY"],
+    "missingLocalOptionalKeysForFullLive": ["OPENAQ_API_KEY", "GEMINI_API_KEY"],
+    "liveCpcbProbe": {
+      "status": "PASSED",
+      "httpStatus": 200,
+      "aqiStatus": "CALCULATED",
+      "aqi": 330,
+      "freshness": "FRESH",
+      "station": "Talkatora Garden, Delhi - DPCC",
+      "source": "CPCB (data.gov.in)"
+    },
+    "liveGeminiProbe": "NOT_EXECUTED (missing GEMINI_API_KEY locally; deterministic fallback verified)",
+    "liveOpenAqProbe": "NOT_EXECUTED (missing OPENAQ_API_KEY locally; mocked dual-source verified)"
+  },
+  "knownLimitations": [
+    "Private GitHub Actions workflow status and SonarCloud Quality Gate require PO UI verification post-push.",
+    "Playwright Firefox and WebKit browsers are not installed locally; E2E verified on Chromium only.",
+    "GEMINI_API_KEY and OPENAQ_API_KEY are unset locally and must be configured in Vercel before production launch.",
+    "Manual screen-reader assistive-technology walkthrough (NVDA/VoiceOver) not performed in headless environment."
+  ]
+}

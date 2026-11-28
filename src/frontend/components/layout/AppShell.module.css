@@ -11,6 +11,30 @@
     var(--color-surface);
 }
 
+.skipLink {
+  position: absolute;
+  left: -9999px;
+  top: 0.75rem;
+  z-index: 100;
+  min-height: 44px;
+  padding: 0.65rem 1.15rem;
+  border-radius: var(--radius-full, 9999px);
+  background: var(--color-primary-container, #2ee5c8);
+  color: var(--color-on-primary, #00382e);
+  font-weight: 700;
+  font-size: 0.875rem;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.skipLink:focus,
+.skipLink:focus-visible {
+  left: 1rem;
+  outline: 2px solid var(--color-primary, #7affe4);
+  outline-offset: 2px;
+}
+
 .header {
   position: sticky;
   top: 0;

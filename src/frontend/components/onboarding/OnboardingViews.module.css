@@ -104,8 +104,8 @@
 }
 
 .stepperBtn {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 9999px;
   border: none;
   background: var(--color-surface-high, #242b2b);
@@ -181,7 +181,8 @@
 }
 
 .toggleChip {
-  min-height: 2.75rem;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0.45rem 0.95rem;
   border-radius: 9999px;
   border: 1px solid rgba(132, 148, 143, 0.28);
@@ -249,7 +250,8 @@
 }
 
 .editLink {
-  min-height: 2.75rem;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0.35rem 0.95rem;
   border-radius: 9999px;
   background: var(--color-surface-high, #242b2b);

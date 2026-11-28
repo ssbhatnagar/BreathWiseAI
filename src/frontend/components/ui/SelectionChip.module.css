@@ -2,7 +2,8 @@
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  min-height: 40px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0.5rem 0.95rem;
   border-radius: var(--radius-full);
   background-color: var(--color-surface-high);

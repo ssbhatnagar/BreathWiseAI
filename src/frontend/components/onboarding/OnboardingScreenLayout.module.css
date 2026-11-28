@@ -7,6 +7,30 @@
   font-family: var(--font-sans, "Manrope", system-ui, sans-serif);
 }
 
+.skipLink {
+  position: absolute;
+  left: -9999px;
+  top: 0.75rem;
+  z-index: 100;
+  min-height: 44px;
+  padding: 0.65rem 1.15rem;
+  border-radius: 9999px;
+  background: var(--color-primary-container, #2ee5c8);
+  color: var(--color-on-primary, #00382e);
+  font-weight: 700;
+  font-size: 0.875rem;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.skipLink:focus,
+.skipLink:focus-visible {
+  left: 1rem;
+  outline: 2px solid var(--color-primary, #7affe4);
+  outline-offset: 2px;
+}
+
 .atmosphereAura {
   position: fixed;
   inset: 0;
@@ -46,8 +70,8 @@
 }
 
 .backButton {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 9999px;
   display: inline-flex;
   align-items: center;

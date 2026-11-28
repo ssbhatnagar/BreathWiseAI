@@ -1,5 +1,6 @@
 import { evaluateSupplementaryObservationFreshness } from "@/backend/services/freshness.service";
 import { calculateDistanceKm } from "@/backend/services/station-selector.service";
+import { BoundedTtlCache } from "@/backend/utils/bounded-ttl-cache";
 import type {
   OpenAqFetchResult,
   OpenAqPollutantObservation,
@@ -12,6 +13,7 @@ const OPENAQ_BASE_URL = "https://api.openaq.org/v3";
 const DEFAULT_OPENAQ_TIMEOUT_MS = 8000;
 const DEFAULT_OPENAQ_RADIUS_METERS = 25000;
 const OPENAQ_CACHE_TTL_MS = 15 * 60 * 1000; // Matches OpenAQ Cache-Control: max-age=900
+const MAX_OPENAQ_CACHE_ENTRIES = 100;
 const MAX_STATIONS_TO_INSPECT = 2;
 const MAX_HOURS_SENSORS_PER_STATION = 4;
 
@@ -81,12 +83,10 @@ export interface OpenAqHoursItem {
   };
 }
 
-interface OpenAqCacheEntry {
-  expiresAtMs: number;
-  value: OpenAqFetchResult;
-}
-
-const openAqCache = new Map<string, OpenAqCacheEntry>();
+const openAqCache = new BoundedTtlCache<OpenAqFetchResult>(
+  MAX_OPENAQ_CACHE_ENTRIES,
+  OPENAQ_CACHE_TTL_MS
+);
 
 /**
  * Clears in-memory OpenAQ response cache (for tests or manual resets).
@@ -312,9 +312,9 @@ export async function fetchOpenAqObservations(
     query.preferredStationName?.trim().toLowerCase() ?? ""
   }`;
   if (!query.bypassCache) {
-    const cached = openAqCache.get(cacheKey);
-    if (cached && cached.expiresAtMs > referenceNow.getTime()) {
-      return cached.value;
+    const cached = openAqCache.get(cacheKey, referenceNow.getTime());
+    if (cached) {
+      return cached;
     }
   }
 
@@ -371,9 +371,12 @@ export async function fetchOpenAqObservations(
     .sort((a, b) => a.score - b.score)
     .slice(0, MAX_STATIONS_TO_INSPECT);
 
-  const stations: OpenAqStationSnapshot[] = [];
+  const fromIso = new Date(referenceNow.getTime() - 25 * 3_600_000).toISOString();
+  const toIso = referenceNow.toISOString();
 
-  for (const { loc } of verifiedLocations) {
+  const inspectStation = async (
+    loc: OpenAqRawLocation
+  ): Promise<OpenAqStationSnapshot | null> => {
     const latestRes = await fetchOpenAqJson<{ results?: OpenAqLatestItem[] }>(
       `/locations/${loc.id}/latest`,
       apiKey,
@@ -381,7 +384,7 @@ export async function fetchOpenAqObservations(
       timeoutMs
     );
     if (!latestRes.ok) {
-      continue;
+      return null;
     }
 
     const activeSensors = selectActiveSensorsFromLatest(
@@ -390,16 +393,15 @@ export async function fetchOpenAqObservations(
       referenceNow
     );
     if (activeSensors.length === 0) {
-      continue;
+      return null;
     }
 
-    const fromIso = new Date(referenceNow.getTime() - 25 * 3_600_000).toISOString();
-    const toIso = referenceNow.toISOString();
     let hoursFetched = 0;
-
-    const enrichedPollutants: OpenAqPollutantObservation[] = [];
-    for (const obs of activeSensors) {
-      if (obs.isCalculationEligibleUnit && hoursFetched < MAX_HOURS_SENSORS_PER_STATION) {
+    const enrichedPollutants = await Promise.all(
+      activeSensors.map(async (obs): Promise<OpenAqPollutantObservation> => {
+        if (!obs.isCalculationEligibleUnit || hoursFetched >= MAX_HOURS_SENSORS_PER_STATION) {
+          return obs;
+        }
         hoursFetched += 1;
         const windowHours = getAveragingWindowHours(obs.pollutantId);
         const hoursRes = await fetchOpenAqJson<{ results?: OpenAqHoursItem[] }>(
@@ -413,23 +415,21 @@ export async function fetchOpenAqObservations(
         if (hoursRes.ok && Array.isArray(hoursRes.data.results)) {
           const coverage = parseOpenAqHourlyCoverage(hoursRes.data.results, windowHours);
           if (coverage.averageValue !== null && coverage.hourlyCoverageCount >= 16) {
-            enrichedPollutants.push({
+            return {
               ...obs,
               value: coverage.averageValue,
               averagingPeriodHours: windowHours,
               hourlyCoverageCount: coverage.hourlyCoverageCount,
-            });
-            continue;
+            };
           }
-          enrichedPollutants.push({
+          return {
             ...obs,
             hourlyCoverageCount: coverage.hourlyCoverageCount,
-          });
-          continue;
+          };
         }
-      }
-      enrichedPollutants.push(obs);
-    }
+        return obs;
+      })
+    );
 
     const freshestIso = enrichedPollutants.reduce(
       (latest, cur) => (cur.observedAtIso > latest ? cur.observedAtIso : latest),
@@ -437,7 +437,7 @@ export async function fetchOpenAqObservations(
     );
     const { city, state } = extractCityAndState(loc.name!, query.city, query.state);
 
-    stations.push({
+    return {
       locationId: loc.id!,
       station: loc.name!,
       city,
@@ -447,15 +447,19 @@ export async function fetchOpenAqObservations(
       observedAtIso: freshestIso,
       isVerifiedGovernment: true,
       pollutants: enrichedPollutants,
-    });
-  }
+    };
+  };
+
+  const inspected = await Promise.all(
+    verifiedLocations.map(({ loc }) => inspectStation(loc))
+  );
+  const stations = inspected.filter(
+    (station): station is OpenAqStationSnapshot => station !== null
+  );
 
   const result: OpenAqFetchResult = { status: "ok", stations };
   if (!query.bypassCache) {
-    openAqCache.set(cacheKey, {
-      expiresAtMs: referenceNow.getTime() + OPENAQ_CACHE_TTL_MS,
-      value: result,
-    });
+    openAqCache.set(cacheKey, result, referenceNow.getTime());
   }
   return result;
 }

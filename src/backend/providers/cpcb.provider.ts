@@ -5,6 +5,7 @@ import {
   type NormalizedPollutantReading,
   type PollutantId,
 } from "@/backend/types/air-quality";
+import { BoundedTtlCache } from "@/backend/utils/bounded-ttl-cache";
 import { getCpcbApiKey } from "@/backend/validators/env";
 import { AppError, ValidationError } from "@/shared/utils/errors";
 
@@ -15,13 +16,12 @@ const MAX_CPCB_LIMIT = 1000;
 const DEFAULT_CPCB_OFFSET = 0;
 const DEFAULT_CPCB_TIMEOUT_MS = 8000;
 const CPCB_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CPCB_CACHE_ENTRIES = 100;
 
-interface CpcbCacheEntry {
-  expiresAtMs: number;
-  stations: CpcbStationSnapshot[];
-}
-
-const cpcbObservationCache = new Map<string, CpcbCacheEntry>();
+const cpcbObservationCache = new BoundedTtlCache<CpcbStationSnapshot[]>(
+  MAX_CPCB_CACHE_ENTRIES,
+  CPCB_CACHE_TTL_MS
+);
 
 /**
  * Clears in-memory CPCB response cache (for tests or manual resets).
@@ -327,8 +327,8 @@ export async function fetchCpcbObservations(
   const cacheKey = requestUrl.replace(/api-key=[^&]+/, "api-key=[REDACTED]");
   if (canUseCache) {
     const cached = cpcbObservationCache.get(cacheKey);
-    if (cached && cached.expiresAtMs > Date.now()) {
-      return cached.stations;
+    if (cached) {
+      return cached;
     }
   }
 
@@ -390,10 +390,7 @@ export async function fetchCpcbObservations(
 
   const stations = parseCpcbResponse(rawPayload);
   if (canUseCache) {
-    cpcbObservationCache.set(cacheKey, {
-      expiresAtMs: Date.now() + CPCB_CACHE_TTL_MS,
-      stations,
-    });
+    cpcbObservationCache.set(cacheKey, stations);
   }
   return stations;
 }

@@ -64,6 +64,28 @@
   transform: scale(0.98);
 }
 
+.secondaryActionLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  min-height: 44px;
+  padding: 0.65rem 1.25rem;
+  border-radius: var(--radius-full);
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--color-on-surface);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.secondaryActionLink:hover {
+  background-color: rgba(46, 229, 200, 0.12);
+  border-color: var(--color-primary-container);
+}
+
 .panelHeading {
   font-size: 1.0625rem;
   font-weight: 600;

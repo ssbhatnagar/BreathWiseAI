@@ -555,18 +555,23 @@ export function LocationOnboardingView({
 
   return (
     <div className={styles.pageRoot}>
+      <a href="#main-content" className={styles.skipLink}>
+        Skip to main content
+      </a>
       <div className={styles.atmosphereBackdrop} aria-hidden="true" />
 
       <div className={styles.container}>
         <header className={styles.topBar}>
           <div className={styles.brandGroup}>
-            <Link
-              href="/onboarding/welcome"
-              aria-label="Back to welcome"
-              className={`${styles.backWelcomeLink} ${styles.focusable}`}
-            >
-              <span aria-hidden="true">←</span>
-            </Link>
+            <nav aria-label="Location onboarding navigation">
+              <Link
+                href="/onboarding/welcome"
+                aria-label="Back to welcome"
+                className={`${styles.backWelcomeLink} ${styles.focusable}`}
+              >
+                <span aria-hidden="true">←</span>
+              </Link>
+            </nav>
             <span className={styles.brandIcon} aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path
@@ -619,7 +624,7 @@ export function LocationOnboardingView({
           </p>
         </section>
 
-        <main className={styles.mainGrid}>
+        <main className={styles.mainGrid} id="main-content" tabIndex={-1}>
           <div className={styles.controlsColumn}>
             <button
               type="button"
@@ -778,6 +783,12 @@ export function LocationOnboardingView({
                   <span>{manualError}</span>
                 </div>
               )}
+
+              <p className={styles.srOnly} aria-live="polite">
+                {canShowCandidates
+                  ? `${candidates.length} city suggestion${candidates.length === 1 ? "" : "s"} available. Use arrow keys to navigate and Enter to select.`
+                  : ""}
+              </p>
 
               {canShowCandidates && (
                 <ul

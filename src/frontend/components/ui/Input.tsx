@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes, type ReactNode } from "react";
+import { useId, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/shared/utils/cn";
 import styles from "./Input.module.css";
@@ -10,6 +10,7 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   leadingIcon?: ReactNode;
   onClear?: () => void;
   clearAriaLabel?: string;
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 /**
@@ -23,6 +24,7 @@ export function Input({
   leadingIcon,
   onClear,
   clearAriaLabel = "Clear input",
+  inputRef,
   disabled,
   value,
   className,
@@ -55,6 +57,7 @@ export function Input({
           </span>
         )}
         <input
+          ref={inputRef}
           aria-describedby={describedBy}
           aria-invalid={error ? "true" : undefined}
           className={styles.input}

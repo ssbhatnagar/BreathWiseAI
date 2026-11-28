@@ -12,6 +12,7 @@ export interface AppShellProps {
   containerWidth?: PageContainerWidth;
   aside?: ReactNode;
   footerText?: string;
+  secondaryFooterText?: string;
   children: ReactNode;
 }
 
@@ -23,19 +24,26 @@ export function AppShell({
   containerWidth = "default",
   aside,
   footerText = `${APP_NAME} · ${CHALLENGE_TAG}`,
+  secondaryFooterText = "Urban Air Quality Guidance",
   children,
 }: AppShellProps) {
   return (
     <div className={styles.shell}>
+      <a className={styles.skipLink} href="#main-content">
+        Skip to main content
+      </a>
+
       <header className={styles.header}>
         <PageContainer width={containerWidth}>
           <div className={styles.headerInner}>
-            <Link className={styles.brandLink} href={ROUTES.HOME}>
-              <span aria-hidden="true" className={styles.brandIcon}>
-                <Wind size={18} />
-              </span>
-              <span>{APP_NAME}</span>
-            </Link>
+            <nav aria-label="Primary navigation">
+              <Link className={styles.brandLink} href={ROUTES.HOME}>
+                <span aria-hidden="true" className={styles.brandIcon}>
+                  <Wind size={18} />
+                </span>
+                <span>{APP_NAME}</span>
+              </Link>
+            </nav>
             {badgeText && (
               <Badge showDot tone="primary">
                 {badgeText}
@@ -45,7 +53,7 @@ export function AppShell({
         </PageContainer>
       </header>
 
-      <main className={styles.main}>
+      <main className={styles.main} id="main-content" tabIndex={-1}>
         <PageContainer width={containerWidth}>
           <div className={cn(styles.grid, Boolean(aside) && styles.gridWithAside)}>
             <div className={styles.primaryColumn}>{children}</div>
@@ -58,7 +66,7 @@ export function AppShell({
         <PageContainer width={containerWidth}>
           <div className={styles.footerInner}>
             <span>{footerText}</span>
-            <span>Foundation Architecture</span>
+            <span>{secondaryFooterText}</span>
           </div>
         </PageContainer>
       </footer>

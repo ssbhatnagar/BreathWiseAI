@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Activity, ShieldCheck } from "lucide-react";
+import { Activity, ArrowRight, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/frontend/components/layout/AppShell";
 import { Badge } from "@/frontend/components/ui/Badge";
 import { Card } from "@/frontend/components/ui/Card";
@@ -30,6 +30,7 @@ export default function HomePage() {
         </Card>
       }
       badgeText="Foundation Ready"
+      secondaryFooterText="Foundation Architecture"
     >
       <Card as="section" padding="lg" variant="tonal">
         <div className={styles.hero}>
@@ -47,7 +48,11 @@ export default function HomePage() {
             server health infrastructure are ready for feature phases.
           </p>
           <div className={styles.actions}>
-            <Link className={styles.actionLink} href={ROUTES.HEALTH_API}>
+            <Link className={styles.actionLink} href="/onboarding/welcome">
+              <span>Start Guided Setup</span>
+              <ArrowRight aria-hidden="true" size={18} />
+            </Link>
+            <Link className={styles.secondaryActionLink} href={ROUTES.HEALTH_API}>
               <Activity aria-hidden="true" size={18} />
               <span>Health Endpoint</span>
             </Link>

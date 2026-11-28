@@ -113,7 +113,11 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
 
   it("keeps previously skipped household step skipped even after clicking Confirm displayed summary details on Review", () => {
     render(<OnboardingHouseholdPage />);
-    fireEvent.click(screen.getByRole("link", { name: /Skip for now/i }));
+    const skipLink = screen.getByRole("link", { name: /Skip for now/i });
+    const stopNav = (event: MouseEvent) => event.preventDefault();
+    skipLink.addEventListener("click", stopNav);
+    fireEvent.click(skipLink);
+    skipLink.removeEventListener("click", stopNav);
 
     render(<OnboardingReviewPage />);
     expect(screen.getByText(/Skipped during setup/i)).toBeInTheDocument();

@@ -7,6 +7,42 @@
   font-family: var(--font-sans, "Plus Jakarta Sans", system-ui, sans-serif);
 }
 
+.skipLink {
+  position: absolute;
+  left: -9999px;
+  top: 0.75rem;
+  z-index: 100;
+  min-height: 44px;
+  padding: 0.65rem 1.15rem;
+  border-radius: 9999px;
+  background: #2ee5c8;
+  color: #00382e;
+  font-weight: 700;
+  font-size: 0.875rem;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.skipLink:focus,
+.skipLink:focus-visible {
+  left: 1rem;
+  outline: 2px solid #7affe4;
+  outline-offset: 2px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .atmosphereBackdrop {
   position: fixed;
   inset: 0;
@@ -47,8 +83,8 @@
 }
 
 .backWelcomeLink {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 9999px;
   display: inline-flex;
   align-items: center;
@@ -323,7 +359,7 @@
 .searchInput {
   flex: 1;
   min-width: 0;
-  min-height: 2.85rem;
+  min-height: 44px;
   padding: 0.625rem 0.625rem;
   border: none;
   background: transparent;
@@ -338,8 +374,8 @@
 }
 
 .clearSearchBtn {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-width: 44px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -374,7 +410,7 @@
 
 .listboxOption {
   width: 100%;
-  min-height: 2.75rem;
+  min-height: 44px;
   padding: 0.625rem 0.875rem;
   border-radius: 0.75rem;
   display: flex;
@@ -447,7 +483,8 @@
 }
 
 .inlineActionBtn {
-  min-height: 2.75rem;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0.5rem 0.95rem;
   border-radius: 9999px;
   border: 1px solid currentColor;
@@ -529,7 +566,8 @@
 }
 
 .refreshBtn {
-  min-height: 2.75rem;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0.45rem 0.95rem;
   border-radius: 9999px;
   border: 1px solid rgba(122, 255, 228, 0.3);
@@ -767,7 +805,7 @@
 
 .continueBtn:disabled {
   background: #242b2b;
-  color: #778381;
+  color: #9eb0ac;
   box-shadow: none;
   cursor: not-allowed;
 }
@@ -779,7 +817,8 @@
 }
 
 .nextStepLink {
-  min-height: 2.75rem;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0.6rem 1.15rem;
   border-radius: 9999px;
   border: 1px solid rgba(122, 255, 228, 0.34);
@@ -807,6 +846,11 @@
 }
 
 .attributionLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 0.25rem;
   color: #7affe4;
   text-decoration: underline;
   text-underline-offset: 3px;

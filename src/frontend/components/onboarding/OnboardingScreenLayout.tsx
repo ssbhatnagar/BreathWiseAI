@@ -36,19 +36,24 @@ export function OnboardingScreenLayout({
 
   return (
     <div className={styles.pageRoot} data-screen-id={screen.id}>
+      <a className={styles.skipLink} href="#main-content">
+        Skip to main content
+      </a>
       <div className={styles.atmosphereAura} aria-hidden="true" />
 
       <div className={styles.container}>
         <header className={styles.topBar}>
           <div className={styles.brandCluster}>
             {screen.backRoute ? (
-              <Link
-                href={screen.backRoute}
-                aria-label="Go back"
-                className={styles.backButton}
-              >
-                <span aria-hidden="true">←</span>
-              </Link>
+              <nav aria-label="Onboarding navigation">
+                <Link
+                  href={screen.backRoute}
+                  aria-label="Go back"
+                  className={styles.backButton}
+                >
+                  <span aria-hidden="true">←</span>
+                </Link>
+              </nav>
             ) : null}
             <div className={styles.brandMarkWrap}>
               <span className={styles.brandIcon} aria-hidden="true">
@@ -84,7 +89,7 @@ export function OnboardingScreenLayout({
           </div>
         </header>
 
-        <main className={styles.mainGrid}>
+        <main className={styles.mainGrid} id="main-content" tabIndex={-1}>
           <section className={styles.visualColumn}>
             {heroSlot}
 

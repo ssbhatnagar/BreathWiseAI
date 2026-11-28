@@ -98,14 +98,14 @@ export function OnboardingWelcomeView() {
           <span className={styles.subBadge}>In-Memory Draft</span>
         </div>
 
-        <div className={styles.ctaRow}>
+        <nav aria-label="Welcome navigation" className={styles.ctaRow}>
           <Link href="/onboarding/location" className={styles.primaryLinkCta}>
             Let&apos;s Get Started →
           </Link>
           <Link href="/" className={styles.secondaryLinkCta}>
             Foundation Status
           </Link>
-        </div>
+        </nav>
       </div>
     </OnboardingScreenLayout>
   );

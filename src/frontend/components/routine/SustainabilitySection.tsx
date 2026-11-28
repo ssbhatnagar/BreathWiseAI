@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/frontend/components/ui/Badge";
 import { Button } from "@/frontend/components/ui/Button";
 import { Card } from "@/frontend/components/ui/Card";
@@ -65,6 +65,7 @@ export function SustainabilitySection({
     String(sustainabilityInput?.carpoolOccupants ?? 2)
   );
   const [validationError, setValidationError] = useState<string | null>(null);
+  const distanceInputRef = useRef<HTMLInputElement>(null);
 
   const canEnterDistance =
     Boolean(onEstimateImpact) &&
@@ -93,6 +94,7 @@ export function SustainabilitySection({
       setValidationError(
         "Enter a valid trip distance greater than 0 and up to 200 km."
       );
+      distanceInputRef.current?.focus();
       return;
     }
 
@@ -235,6 +237,7 @@ export function SustainabilitySection({
           >
             <div className={styles.impactFormRow}>
               <Input
+                inputRef={distanceInputRef}
                 label="One-way trip distance (km)"
                 type="number"
                 inputMode="decimal"

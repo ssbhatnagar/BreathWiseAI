@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AQI_AUTO_REFRESH_INTERVAL_MS } from "@/frontend/hooks/useOutdoorAirQuality";
 import {
   fetchDailyRoutinePlan,
   type DailyRoutineFetchOutcome,
@@ -23,6 +24,7 @@ export interface UseDailyRoutinePlanOptions {
     request: DailyRoutinePlanRequest,
     options?: FetchDailyRoutineOptions
   ) => Promise<DailyRoutineFetchOutcome>;
+  autoRefreshEnabled?: boolean;
 }
 
 export interface UseDailyRoutinePlanResult {
@@ -126,6 +128,54 @@ export function useDailyRoutinePlan(
   useEffect(() => {
     void executeFetch("initial");
   }, [requestKey, executeFetch]);
+
+  const hasSelectedLocation = session.selectedLocation !== null;
+  const autoRefreshEnabled = options?.autoRefreshEnabled !== false;
+
+  // Auto-refresh Daily Plan & live CPCB telemetry every 15 minutes while active location exists and tab is visible.
+  useEffect(() => {
+    if (!hasSelectedLocation || !autoRefreshEnabled) {
+      return;
+    }
+
+    let timerId: ReturnType<typeof setInterval> | null = null;
+
+    const clearAutoTimer = () => {
+      if (timerId !== null) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const startAutoTimerIfVisible = () => {
+      clearAutoTimer();
+      if (document.visibilityState === "hidden") {
+        return;
+      }
+      timerId = setInterval(() => {
+        if (!isMountedRef.current || document.visibilityState === "hidden") {
+          return;
+        }
+        void executeFetch("refresh");
+      }, AQI_AUTO_REFRESH_INTERVAL_MS);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        clearAutoTimer();
+      } else {
+        startAutoTimerIfVisible();
+      }
+    };
+
+    startAutoTimerIfVisible();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      clearAutoTimer();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [hasSelectedLocation, autoRefreshEnabled, executeFetch]);
 
   const refresh = useCallback(async () => {
     await executeFetch("refresh");

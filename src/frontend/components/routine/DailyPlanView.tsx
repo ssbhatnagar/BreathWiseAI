@@ -159,7 +159,15 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
       footerText="BreatheWise AI · Deterministic Daily Plan · CPCB Telemetry Grounded"
       aside={sidebar}
     >
-      <div className={styles.mainStack}>
+      <div
+        className={styles.mainStack}
+        aria-busy={status === "loading" || status === "refreshing"}
+      >
+        <p className={styles.srOnly} aria-live="polite">
+          {status === "refreshing"
+            ? "Refreshing your daily plan and live outdoor CPCB telemetry."
+            : ""}
+        </p>
         <AtmosphericBackdropHero
           stage="completion"
           location={session.draft.visualLocation}
