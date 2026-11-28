@@ -638,4 +638,106 @@ describe("B6.5: LocationOnboardingView (Stitch Screen 2 Responsive UI)", () => {
     expect(screen.getByRole("heading", { name: /set your location/i })).toBeInTheDocument();
     expect(screen.getByText(/step 1 of 5/i)).toBeInTheDocument();
   });
+
+  it("renders honest AQI Unavailable state with station, observed timestamp, unitless snapshot disclosure, and CPCB source", async () => {
+    const acquireGpsFn = jest.fn().mockResolvedValue({
+      ok: true,
+      location: ENRICHED_GPS_DELHI,
+    });
+    const enrichGpsFn = jest.fn().mockResolvedValue({
+      location: ENRICHED_GPS_DELHI,
+      resolutionStatus: "resolved",
+      metadata: { city: "New Delhi", state: "Delhi" },
+    });
+    const unverifiedSnapshotAqi: AirQualityResponse = {
+      status: "fresh",
+      freshness: "FRESH",
+      aqi: null,
+      aqiCategory: null,
+      aqiStatus: "UNAVAILABLE",
+      aqiMethod: null,
+      dominantPollutant: null,
+      station: {
+        name: "Shastri Nagar, Jaipur - RSPCB",
+        city: "Jaipur",
+        state: "Rajasthan",
+        distanceKm: 2.1,
+        latitude: 26.9502929,
+        longitude: 75.730943,
+        observedAt: "2026-11-28T08:30:00.000Z",
+      },
+      pollutants: [
+        {
+          pollutantId: "CO",
+          value: 55,
+          min: 28,
+          max: 101,
+          unit: null,
+          status: "available",
+          valueSemantic: "unverified_provider_snapshot",
+        },
+        {
+          pollutantId: "PM2.5",
+          value: 142,
+          min: 77,
+          max: 270,
+          unit: null,
+          status: "available",
+          valueSemantic: "unverified_provider_snapshot",
+        },
+      ],
+      source: "CPCB (data.gov.in)",
+      reason: "Insufficient CPCB methodology-compliant pollutant inputs to compute overall AQI.",
+    };
+
+    const fetchAqiFn = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, data: unverifiedSnapshotAqi })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          ...unverifiedSnapshotAqi,
+          reason: undefined,
+        },
+      });
+
+    render(
+      <LocationOnboardingView
+        locationOptions={{ acquireGpsFn, enrichGpsFn }}
+        airQualityOptions={{
+          fetchAqiFn,
+          autoRefreshEnabled: false,
+        }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /use current gps location/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/AQI Unavailable/i)).toBeInTheDocument()
+    );
+    expect(
+      screen.getByText(
+        "Insufficient CPCB methodology-compliant pollutant inputs to compute overall AQI."
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/pollutant snapshot figures are not an overall AQI score/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText("Shastri Nagar, Jaipur - RSPCB")).toBeInTheDocument();
+    expect(screen.getByText(/Observed: .* IST/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Unverified snapshot (unit omitted)")
+    ).toHaveLength(2);
+    expect(screen.getByText(/Source: CPCB \(data\.gov\.in\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh aqi/i }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Official CPCB overall AQI could not be verified for this station snapshot."
+        )
+      ).toBeInTheDocument()
+    );
+  });
 });

@@ -636,4 +636,77 @@ test.describe("FUNC-04: Dedicated Onboarding -> Review -> Daily Plan E2E Scenari
     ).toBeVisible();
     await expect(page.getByText("Jaipur, Rajasthan")).toBeVisible();
   });
+
+  test("UX-01: Review displays edited and untouched default values with separate status and retains selections across Back/Forward", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/onboarding/household");
+
+    // Leave sensitivities (Asthma) untouched, increment adults count to 3
+    await page.getByRole("button", { name: /Increase adults count/i }).click();
+    await page.getByRole("link", { name: /Continue to Home Environment/i }).click();
+    await page.getByRole("link", { name: /Continue to Routine/i }).click();
+
+    // Edit only commuteMode -> Cycling, leave outdoorHabit (Morning / Evening Exercise) untouched
+    await page.getByRole("radio", { name: /Cycling/i }).click();
+    await page.getByRole("link", { name: /Review Setup/i }).click();
+    await expect(page).toHaveURL(/\/onboarding\/review$/);
+
+    await expect(
+      page.getByText(/Untouched defaults \(not active\): 1 children · 0 seniors · Sensitivities: Asthma \/ Sensitive Airways/i)
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Untouched defaults \(not active\): 8:00 – 10:00 AM · Hybrid · Morning \/ Evening Exercise/i)
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Emissions: Gas \/ Open Flame Cooking/i)
+    ).toBeVisible();
+    await expect(page.getByText(/\b(P1|P2|P3|P1-C|provenance)\b/i)).toHaveCount(0);
+
+    // Navigate Back to Routine, change outdoorHabit -> Errands on Foot, then navigate Forward via Review Setup
+    await page.goBack();
+    await expect(page).toHaveURL(/\/onboarding\/routine$/);
+    await page.getByRole("button", { name: "Errands on Foot" }).click();
+    await page.getByRole("link", { name: /Review Setup/i }).click();
+    await expect(page).toHaveURL(/\/onboarding\/review$/);
+
+    await expect(page.getByText(/Edited: Cycling, Errands on Foot/i)).toBeVisible();
+    await expect(
+      page.getByText(/Untouched defaults \(not active\): 8:00 – 10:00 AM · Hybrid$/i)
+    ).toBeVisible();
+    await expect(page.getByText(/Morning \/ Evening Exercise/i)).toHaveCount(0);
+
+    await page
+      .getByRole("button", { name: /Confirm displayed summary details/i })
+      .click();
+    await expect(
+      page.getByText(/Partially edited · Only edited items active · Review confirmed/i)
+    ).toHaveCount(2);
+
+    await page
+      .getByRole("link", { name: /Confirm & Complete Onboarding/i })
+      .click();
+    const [routineResponse] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().endsWith("/api/recommendations/daily-routine") &&
+          res.request().method() === "POST"
+      ),
+      page.getByRole("link", { name: /View My Daily Action Plan/i }).click(),
+    ]);
+
+    expect(routineResponse.status()).toBe(200);
+    const requestBody = routineResponse.request().postDataJSON() as {
+      profile?: {
+        household?: Record<string, unknown>;
+        routine?: Record<string, unknown>;
+      };
+    };
+    expect(requestBody.profile?.household).toEqual({ adultsCount: 3 });
+    expect(requestBody.profile?.routine).toEqual({
+      commuteMode: "Cycling",
+      outdoorHabit: "Errands on Foot",
+    });
+  });
 });

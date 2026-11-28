@@ -693,4 +693,64 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
     writeOnboardingLocationContext({ location: null, origin: null });
     expect(readOnboardingSession().selectedLocation).toBeNull();
   });
+
+  it("UX-01: always displays current selected values including untouched defaults while keeping edited, confirmed, untouched, and skipped provenance separate", () => {
+    // 1. Completely untouched defaults must display all 4 fields per section (including sensitivities, indoorEmissions, outdoorHabit)
+    const { unmount: unmountUntouched } = render(<OnboardingReviewPage />);
+    expect(
+      screen.getByText(/Sensitivities: Asthma \/ Sensitive Airways/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Emissions: Gas \/ Open Flame Cooking/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Private Car \/ Cab · 8:00 – 10:00 AM · Hybrid · Morning \/ Evening Exercise/i
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/\b(P1|P2|P3|P1-C|provenance)\b/i)).not.toBeInTheDocument();
+    unmountUntouched();
+
+    // 2. Partial edit on Routine (commuteMode -> Cycling) retains untouched Morning / Evening Exercise visible as an inactive default
+    writeOnboardingDraftPatch({ commuteMode: "Cycling" });
+    const { unmount: unmountPartial } = render(<OnboardingReviewPage />);
+    expect(
+      screen.getByText(/Edited: Cycling · Untouched defaults excluded from daily plan/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Untouched defaults \(not active\): 8:00 – 10:00 AM · Hybrid · Morning \/ Evening Exercise/i
+      )
+    ).toBeInTheDocument();
+
+    // Confirming Review marks confirmed section truthfully while untouched defaults stay excluded and unconfirmed
+    fireEvent.click(
+      screen.getByRole("button", { name: /Confirm displayed summary details/i })
+    );
+    expect(
+      screen.getByText(/Partially edited · Only edited items active · Review confirmed/i)
+    ).toBeInTheDocument();
+    expect(readOnboardingSession().confirmedFields).toEqual(["commuteMode"]);
+    expect(readOnboardingSession().fieldProvenance.outdoorHabit).toBeUndefined();
+    expect(
+      buildConfirmedRoutineProfileInput(readOnboardingSession()).routine
+    ).toEqual({ commuteMode: "Cycling" });
+    unmountPartial();
+
+    // 3. Modifying outdoorHabit -> Errands on Foot replaces Morning / Evening Exercise on Review
+    resetOnboardingDraft();
+    writeOnboardingDraftPatch({ outdoorHabit: "Errands on Foot" });
+    const { unmount: unmountHabit } = render(<OnboardingReviewPage />);
+    expect(
+      screen.getByText(/Edited: Errands on Foot · Untouched defaults excluded from daily plan/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Untouched defaults \(not active\): Private Car \/ Cab · 8:00 – 10:00 AM · Hybrid/i
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Morning \/ Evening Exercise/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\b(P1|P2|P3|P1-C|provenance)\b/i)).not.toBeInTheDocument();
+    unmountHabit();
+  });
 });

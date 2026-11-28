@@ -136,6 +136,40 @@ export function OnboardingReviewView() {
     return prov === "user_modified" || prov === "user_confirmed";
   };
 
+  const isFieldConfirmed = (field: OnboardingProfileFieldKey): boolean =>
+    session.confirmedFields.includes(field) ||
+    session.fieldProvenance[field] === "user_confirmed";
+
+  const formatFieldEntries = (
+    entries: ReadonlyArray<{ key: OnboardingProfileFieldKey; label: string }>
+  ) => {
+    const editedOrConfirmed: string[] = [];
+    const untouched: string[] = [];
+    let anyModified = false;
+    let allActiveConfirmed = true;
+
+    for (const entry of entries) {
+      if (isEditedOrConfirmed(entry.key)) {
+        editedOrConfirmed.push(entry.label);
+        if (session.fieldProvenance[entry.key] === "user_modified") {
+          anyModified = true;
+        }
+        if (!isFieldConfirmed(entry.key)) {
+          allActiveConfirmed = false;
+        }
+      } else {
+        untouched.push(entry.label);
+      }
+    }
+
+    return {
+      editedOrConfirmed,
+      untouched,
+      anyModified,
+      hasConfirmed: editedOrConfirmed.length > 0 && allActiveConfirmed,
+    };
+  };
+
   const displayedReviewFields: OnboardingProfileFieldKey[] = [
     ...(skippedSteps.includes("household")
       ? ([] as OnboardingProfileFieldKey[])
@@ -159,84 +193,75 @@ export function OnboardingReviewView() {
         ] as const)),
   ];
 
-  const editedHouseholdLabels: string[] = [];
-  if (isEditedOrConfirmed("childrenCount")) {
-    editedHouseholdLabels.push(`${draft.childrenCount} children`);
-  }
-  if (isEditedOrConfirmed("seniorsCount")) {
-    editedHouseholdLabels.push(`${draft.seniorsCount} seniors`);
-  }
-  if (isEditedOrConfirmed("adultsCount")) {
-    editedHouseholdLabels.push(`${draft.adultsCount} adults`);
-  }
-  if (isEditedOrConfirmed("sensitivities")) {
-    editedHouseholdLabels.push(
-      `Sensitivities: ${
-        draft.sensitivities.length > 0
-          ? draft.sensitivities.join(", ")
-          : "None selected"
-      }`
-    );
-  }
+  const sensitivitiesText =
+    draft.sensitivities.length > 0
+      ? draft.sensitivities.join(", ")
+      : "None selected";
 
-  const householdDisplayedKeys: OnboardingProfileFieldKey[] = [
-    "childrenCount",
-    "seniorsCount",
-    "adultsCount",
-    "sensitivities",
+  const householdEntries: ReadonlyArray<{
+    key: OnboardingProfileFieldKey;
+    label: string;
+  }> = [
+    { key: "childrenCount", label: `${draft.childrenCount} children` },
+    { key: "seniorsCount", label: `${draft.seniorsCount} seniors` },
+    { key: "adultsCount", label: `${draft.adultsCount} adults` },
+    { key: "sensitivities", label: `Sensitivities: ${sensitivitiesText}` },
   ];
-  const householdConfirmedCount = householdDisplayedKeys.filter(isEditedOrConfirmed).length;
+  const householdState = formatFieldEntries(householdEntries);
+  const householdConfirmedCount = householdState.editedOrConfirmed.length;
 
-  const editedRoutineLabels: string[] = [];
-  if (isEditedOrConfirmed("commuteMode")) {
-    editedRoutineLabels.push(draft.commuteMode);
-  }
-  if (isEditedOrConfirmed("departureWindow")) {
-    editedRoutineLabels.push(draft.departureWindow);
-  }
-  if (isEditedOrConfirmed("workModality")) {
-    editedRoutineLabels.push(draft.workModality);
-  }
-  if (isEditedOrConfirmed("outdoorHabit")) {
-    editedRoutineLabels.push(draft.outdoorHabit);
-  }
-
-  const routineDisplayedKeys: OnboardingProfileFieldKey[] = [
-    "commuteMode",
-    "departureWindow",
-    "workModality",
-    "outdoorHabit",
+  const routineEntries: ReadonlyArray<{
+    key: OnboardingProfileFieldKey;
+    label: string;
+  }> = [
+    { key: "commuteMode", label: draft.commuteMode },
+    { key: "departureWindow", label: draft.departureWindow },
+    { key: "workModality", label: draft.workModality },
+    { key: "outdoorHabit", label: draft.outdoorHabit },
   ];
-  const routineConfirmedCount = routineDisplayedKeys.filter(isEditedOrConfirmed).length;
+  const routineState = formatFieldEntries(routineEntries);
+  const routineConfirmedCount = routineState.editedOrConfirmed.length;
 
   const confirmedActiveKeys = displayedReviewFields.filter(isEditedOrConfirmed);
 
-  const homeDisplayedKeys: OnboardingProfileFieldKey[] = [
-    "homeType",
-    "ventilationPreference",
-    "purifierStatus",
-    "indoorEmissions",
+  const emissionsText =
+    draft.indoorEmissions.length > 0
+      ? draft.indoorEmissions.join(", ")
+      : "None selected";
+
+  const homeEntries: ReadonlyArray<{
+    key: OnboardingProfileFieldKey;
+    label: string;
+  }> = [
+    { key: "homeType", label: draft.homeType },
+    { key: "ventilationPreference", label: draft.ventilationPreference },
+    { key: "purifierStatus", label: `Purifier: ${draft.purifierStatus}` },
+    { key: "indoorEmissions", label: `Emissions: ${emissionsText}` },
   ];
-  const editedHomeLabels: string[] = [];
-  if (isEditedOrConfirmed("homeType")) {
-    editedHomeLabels.push(draft.homeType);
-  }
-  if (isEditedOrConfirmed("ventilationPreference")) {
-    editedHomeLabels.push(draft.ventilationPreference);
-  }
-  if (isEditedOrConfirmed("purifierStatus")) {
-    editedHomeLabels.push(`Purifier: ${draft.purifierStatus}`);
-  }
-  if (isEditedOrConfirmed("indoorEmissions")) {
-    editedHomeLabels.push(
-      `Emissions: ${
-        draft.indoorEmissions.length > 0
-          ? draft.indoorEmissions.join(", ")
-          : "None selected"
-      }`
-    );
-  }
-  const homeConfirmedCount = homeDisplayedKeys.filter(isEditedOrConfirmed).length;
+  const homeState = formatFieldEntries(homeEntries);
+  const homeConfirmedCount = homeState.editedOrConfirmed.length;
+
+  const buildDomainStatusText = (
+    skipped: boolean,
+    state: ReturnType<typeof formatFieldEntries>,
+    totalFields: number
+  ): string => {
+    if (skipped) {
+      return "Skipped · Excluded from daily plan";
+    }
+    const count = state.editedOrConfirmed.length;
+    if (count === 0) {
+      return "Default example · Excluded unless edited";
+    }
+    const confirmedSuffix = state.hasConfirmed ? " · Review confirmed" : "";
+    if (count < totalFields) {
+      return `Partially edited · Only edited items active${confirmedSuffix}`;
+    }
+    return `Edited by you · Active in daily plan${confirmedSuffix}`;
+  };
+
+  const formatActivePrefix = (state: ReturnType<typeof formatFieldEntries>) =>
+    state.anyModified ? "Edited" : "Confirmed";
 
   const summaryRows = [
     {
@@ -245,27 +270,32 @@ export function OnboardingReviewView() {
         ? "Confirmed location · Active in daily plan"
         : "Default preview · Configure on Step 1",
       value: locationLabel,
+      defaultDetails: null as string | null,
       href: "/onboarding/location",
       action: "Edit",
       ariaLabel: "Edit location settings",
     },
     {
       label: "Household & Health",
-      statusText: skippedSteps.includes("household")
-        ? "Skipped · Excluded from daily plan"
-        : householdConfirmedCount === 0
-          ? "Default example · Excluded unless edited"
-          : householdConfirmedCount < householdDisplayedKeys.length
-            ? "Partially edited · Only edited items active"
-            : "Edited by you · Active in daily plan",
+      statusText: buildDomainStatusText(
+        skippedSteps.includes("household"),
+        householdState,
+        householdEntries.length
+      ),
       value: skippedSteps.includes("household")
         ? "Skipped during setup (remains unknown for recommendations)"
         : householdConfirmedCount > 0 &&
-            householdConfirmedCount < householdDisplayedKeys.length
-          ? `Edited: ${editedHouseholdLabels.join(", ")} · Untouched defaults excluded from daily plan`
-          : householdConfirmedCount === householdDisplayedKeys.length
-            ? `Edited: ${editedHouseholdLabels.join(", ")}`
-            : `${totalMembers} members (${draft.childrenCount} children, ${draft.seniorsCount} seniors, ${draft.adultsCount} adults)`,
+            householdConfirmedCount < householdEntries.length
+          ? `${formatActivePrefix(householdState)}: ${householdState.editedOrConfirmed.join(", ")} · Untouched defaults excluded from daily plan`
+          : householdConfirmedCount === householdEntries.length
+            ? `${formatActivePrefix(householdState)}: ${householdState.editedOrConfirmed.join(", ")}`
+            : `${totalMembers} members (${draft.childrenCount} children, ${draft.seniorsCount} seniors, ${draft.adultsCount} adults) · Sensitivities: ${sensitivitiesText}`,
+      defaultDetails:
+        !skippedSteps.includes("household") &&
+        householdConfirmedCount > 0 &&
+        householdState.untouched.length > 0
+          ? `Untouched defaults (not active): ${householdState.untouched.join(" · ")}`
+          : null,
       href: "/onboarding/household",
       action: "Edit",
       ariaLabel: "Edit household settings",
@@ -276,37 +306,47 @@ export function OnboardingReviewView() {
         ? "Skipped · Reserved for upcoming indoor guidance"
         : homeConfirmedCount === 0
           ? "Default example · Saved for upcoming indoor guidance (not used in today's plan)"
-          : homeConfirmedCount < homeDisplayedKeys.length
+          : homeConfirmedCount < homeEntries.length
             ? "Partially edited · Saved for upcoming indoor guidance (not used in today's plan)"
             : "Edited by you · Saved for upcoming indoor guidance (not used in today's plan)",
       value: skippedSteps.includes("home")
         ? "Skipped during setup (remains unknown for recommendations)"
-        : homeConfirmedCount > 0 && homeConfirmedCount < homeDisplayedKeys.length
-          ? `Edited: ${editedHomeLabels.join(", ")} · Not used in today's daily plan`
-          : homeConfirmedCount === homeDisplayedKeys.length
-            ? `Edited: ${editedHomeLabels.join(", ")}`
-            : `${draft.homeType} · ${draft.ventilationPreference} · ${draft.purifierStatus}`,
+        : homeConfirmedCount > 0 && homeConfirmedCount < homeEntries.length
+          ? `${formatActivePrefix(homeState)}: ${homeState.editedOrConfirmed.join(", ")} · Not used in today's daily plan`
+          : homeConfirmedCount === homeEntries.length
+            ? `${formatActivePrefix(homeState)}: ${homeState.editedOrConfirmed.join(", ")}`
+            : `${draft.homeType} · ${draft.ventilationPreference} · ${draft.purifierStatus} · Emissions: ${emissionsText}`,
+      defaultDetails:
+        !skippedSteps.includes("home") &&
+        homeConfirmedCount > 0 &&
+        homeState.untouched.length > 0
+          ? `Untouched defaults (not saved as yours): ${homeState.untouched.join(" · ")}`
+          : null,
       href: "/onboarding/home",
       action: "Edit",
       ariaLabel: "Edit home settings",
     },
     {
       label: "Daily Routine",
-      statusText: skippedSteps.includes("routine")
-        ? "Skipped · Excluded from daily plan"
-        : routineConfirmedCount === 0
-          ? "Default example · Excluded unless edited"
-          : routineConfirmedCount < routineDisplayedKeys.length
-            ? "Partially edited · Only edited items active"
-            : "Edited by you · Active in daily plan",
+      statusText: buildDomainStatusText(
+        skippedSteps.includes("routine"),
+        routineState,
+        routineEntries.length
+      ),
       value: skippedSteps.includes("routine")
         ? "Skipped during setup (remains unknown for recommendations)"
         : routineConfirmedCount > 0 &&
-            routineConfirmedCount < routineDisplayedKeys.length
-          ? `Edited: ${editedRoutineLabels.join(", ")} · Untouched defaults excluded from daily plan`
-          : routineConfirmedCount === routineDisplayedKeys.length
-            ? `Edited: ${editedRoutineLabels.join(", ")}`
-            : `${draft.commuteMode} · ${draft.departureWindow} · ${draft.workModality}`,
+            routineConfirmedCount < routineEntries.length
+          ? `${formatActivePrefix(routineState)}: ${routineState.editedOrConfirmed.join(", ")} · Untouched defaults excluded from daily plan`
+          : routineConfirmedCount === routineEntries.length
+            ? `${formatActivePrefix(routineState)}: ${routineState.editedOrConfirmed.join(", ")}`
+            : `${draft.commuteMode} · ${draft.departureWindow} · ${draft.workModality} · ${draft.outdoorHabit}`,
+      defaultDetails:
+        !skippedSteps.includes("routine") &&
+        routineConfirmedCount > 0 &&
+        routineState.untouched.length > 0
+          ? `Untouched defaults (not active): ${routineState.untouched.join(" · ")}`
+          : null,
       href: "/onboarding/routine",
       action: "Edit",
       ariaLabel: "Edit routine settings",
@@ -345,6 +385,9 @@ export function OnboardingReviewView() {
             <div className={styles.itemCopy}>
               <span className={styles.sectionEyebrow}>{row.label}</span>
               <span className={styles.itemTitle}>{row.value}</span>
+              {row.defaultDetails ? (
+                <span className={styles.itemMeta}>{row.defaultDetails}</span>
+              ) : null}
               <span className={styles.itemMeta}>{row.statusText}</span>
             </div>
             <Link

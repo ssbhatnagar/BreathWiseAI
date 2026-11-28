@@ -228,9 +228,22 @@ function renderOutdoorAqiBody(params: {
         </div>
       </div>
 
-      {data.aqi === null && data.reason && (
+      {data.aqi === null && (data.reason || data.aqiStatus === "UNAVAILABLE") && (
         <div className={styles.alertBoxWarn} role="status">
-          <span>{data.reason}</span>
+          <div>
+            <span>
+              {data.reason ??
+                "Official CPCB overall AQI could not be verified for this station snapshot."}
+            </span>
+            {data.aqiStatus !== "SEVERE_THRESHOLD_EXCEEDED" && (
+              <p className={styles.pollutantSubtext}>
+                The nearest monitoring station and observation timestamp are shown below.
+                Overall AQI is withheld because the upstream feed omits verified overall
+                AQI, units, and 24-hour coverage metadata—pollutant snapshot figures are not
+                an overall AQI score.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
@@ -271,7 +284,11 @@ function renderOutdoorAqiBody(params: {
                   <span className={styles.pollutantSubtext}>{rangeText}</span>
                 )}
                 {reading.valueSemantic === "unverified_provider_snapshot" && (
-                  <span className={styles.pollutantSubtext}>Provider snapshot</span>
+                  <span className={styles.pollutantSubtext}>
+                    {reading.unit
+                      ? "Provider snapshot"
+                      : "Unverified snapshot (unit omitted)"}
+                  </span>
                 )}
               </div>
             );
