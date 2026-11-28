@@ -418,8 +418,11 @@ test.describe("FUNC-04: Dedicated Onboarding -> Review -> Daily Plan E2E Scenari
         childrenCount: "default_untouched",
         commuteMode: "default_untouched",
         departureWindow: "default_untouched",
+        homeType: "default_untouched",
+        purifierStatus: "default_untouched",
         seniorsCount: "default_untouched",
         sensitivities: "user_modified",
+        ventilationPreference: "default_untouched",
         workModality: "default_untouched",
       },
       skippedSteps: [],
@@ -490,8 +493,11 @@ test.describe("FUNC-04: Dedicated Onboarding -> Review -> Daily Plan E2E Scenari
         childrenCount: "default_untouched",
         commuteMode: "default_untouched",
         departureWindow: "default_untouched",
+        homeType: "default_untouched",
         outdoorHabit: "user_modified",
+        purifierStatus: "default_untouched",
         seniorsCount: "default_untouched",
+        ventilationPreference: "default_untouched",
         workModality: "default_untouched",
       },
       skippedSteps: [],
@@ -502,7 +508,7 @@ test.describe("FUNC-04: Dedicated Onboarding -> Review -> Daily Plan E2E Scenari
     ).toBeVisible();
   });
 
-  test("Home Environment partial & full edits reflect cleanly in Review while remaining excluded from P1-C payload", async ({
+  test("Home Environment partial & full edits reflect cleanly in Review and forward only edited Home preferences", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -516,12 +522,10 @@ test.describe("FUNC-04: Dedicated Onboarding -> Review -> Daily Plan E2E Scenari
     await expect(page).toHaveURL(/\/onboarding\/review$/);
 
     await expect(
-      page.getByText(
-        /Partially edited · Saved for upcoming indoor guidance \(not used in today's plan\)/i
-      )
+      page.getByText(/Partially edited · Only edited items active/i)
     ).toBeVisible();
     await expect(
-      page.getByText(/Edited: Purifier: Yes, active · Not used in today's daily plan/i)
+      page.getByText(/Edited: Purifier: Yes, active · Untouched defaults excluded from daily plan/i)
     ).toBeVisible();
 
     await page
@@ -529,7 +533,7 @@ test.describe("FUNC-04: Dedicated Onboarding -> Review -> Daily Plan E2E Scenari
       .click();
     await expect(
       page.getByRole("button", {
-        name: /Reviewed · 0 edited preferences active \(untouched defaults excluded\)/i,
+        name: /Confirmed: purifierStatus, hasAirPurifier · Untouched defaults remain excluded/i,
       })
     ).toBeVisible();
 
@@ -545,9 +549,7 @@ test.describe("FUNC-04: Dedicated Onboarding -> Review -> Daily Plan E2E Scenari
     await expect(page).toHaveURL(/\/onboarding\/review$/);
 
     await expect(
-      page.getByText(
-        /Edited by you · Saved for upcoming indoor guidance \(not used in today's plan\)/i
-      )
+      page.getByText(/Edited by you · Active in daily plan/i)
     ).toBeVisible();
     await expect(
       page.getByText(
@@ -572,6 +574,13 @@ test.describe("FUNC-04: Dedicated Onboarding -> Review -> Daily Plan E2E Scenari
       profile?: Record<string, unknown>;
     };
     expect(requestBody.profile).toEqual({
+      home: {
+        homeType: "Independent House",
+        ventilationPreference: "Sealed during smog",
+        purifierStatus: "Yes, active",
+        hasAirPurifier: true,
+        indoorEmissions: ["Gas / Open Flame Cooking", "Incense / Dhoop"],
+      },
       fieldProvenance: {
         adultsCount: "default_untouched",
         childrenCount: "default_untouched",

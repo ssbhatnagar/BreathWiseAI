@@ -15,6 +15,7 @@ import { useOnboardingSession } from "@/frontend/services/onboarding-context.cli
 import type { DailyRoutinePlanResponse } from "@/shared/types/routine";
 import { ContextualRecommendations } from "./ContextualRecommendations";
 import { DailyPlanTimeline } from "./DailyPlanTimeline";
+import { IndoorGuidanceSection } from "./IndoorGuidanceSection";
 import styles from "./DailyPlanView.module.css";
 
 export interface DailyPlanViewProps {
@@ -121,6 +122,11 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
               {data.profileCompleteness.missingDomains.includes("household") ? (
                 <Link href="/onboarding/household" className={styles.inlineLinkCta}>
                   Complete Household Profile →
+                </Link>
+              ) : null}
+              {data.indoorGuidance?.homeContextStatus === "not_provided" ? (
+                <Link href="/onboarding/home" className={styles.inlineLinkCta}>
+                  Complete Home Profile →
                 </Link>
               ) : null}
               {data.profileCompleteness.missingDomains.includes("routine") ? (
@@ -259,6 +265,12 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
               slots={data.dailyPlan.slots}
               aiEnhancement={data.aiEnhancement}
             />
+            {data.indoorGuidance ? (
+              <IndoorGuidanceSection
+                indoorGuidance={data.indoorGuidance}
+                aiEnhancement={data.aiEnhancement}
+              />
+            ) : null}
             <ContextualRecommendations items={data.contextualRecommendations} />
           </>
         ) : null}

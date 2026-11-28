@@ -7,3 +7,7 @@ export {
   ContextualRecommendations,
   type ContextualRecommendationsProps,
 } from "./ContextualRecommendations";
+export {
+  IndoorGuidanceSection,
+  type IndoorGuidanceSectionProps,
+} from "./IndoorGuidanceSection";

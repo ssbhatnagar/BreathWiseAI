@@ -73,6 +73,48 @@ export const SENSITIVITY_OPTIONS = [
 
 export type SensitivityOption = (typeof SENSITIVITY_OPTIONS)[number];
 
+export const HOME_TYPE_OPTIONS = [
+  "Apartment / High-Rise",
+  "Independent House",
+  "Other / Multi-level Studio",
+  "Balcony / Open Terrace",
+] as const;
+
+export type HomeTypeOption = (typeof HOME_TYPE_OPTIONS)[number];
+
+export const VENTILATION_PREFERENCE_OPTIONS = [
+  "Windows usually open",
+  "Sealed during smog",
+] as const;
+
+export type VentilationPreferenceOption =
+  (typeof VENTILATION_PREFERENCE_OPTIONS)[number];
+
+export const PURIFIER_STATUS_OPTIONS = [
+  "Yes, active",
+  "Planning to buy",
+  "No purifier",
+] as const;
+
+export type PurifierStatusOption = (typeof PURIFIER_STATUS_OPTIONS)[number];
+
+export const INDOOR_EMISSION_OPTIONS = [
+  "Gas / Open Flame Cooking",
+  "Incense / Dhoop",
+  "Nearby Traffic / Smoke",
+  "None of these",
+] as const;
+
+export type IndoorEmissionOption = (typeof INDOOR_EMISSION_OPTIONS)[number];
+
+export interface RoutineHomeInput {
+  homeType?: HomeTypeOption;
+  ventilationPreference?: VentilationPreferenceOption;
+  purifierStatus?: PurifierStatusOption;
+  hasAirPurifier?: boolean;
+  indoorEmissions?: IndoorEmissionOption[];
+}
+
 export interface RoutineHouseholdInput {
   childrenCount?: number;
   seniorsCount?: number;
@@ -89,6 +131,7 @@ export interface RoutineLifestyleInput {
 
 export interface RoutineProfileInput {
   household?: RoutineHouseholdInput;
+  home?: RoutineHomeInput;
   routine?: RoutineLifestyleInput;
   skippedSteps?: OnboardingStepKey[];
   fieldProvenance?: Partial<Record<string, FieldProvenance>>;
@@ -176,6 +219,40 @@ export interface DailyPlanSlotAiInsight {
   guidance: string;
 }
 
+export type IndoorGuidanceCategory =
+  | "general_precaution"
+  | "ventilation"
+  | "purifier"
+  | "emission_source";
+
+export interface IndoorGuidanceRecommendation {
+  id: string;
+  ruleId: string;
+  category: IndoorGuidanceCategory;
+  severity: RecommendationSeverity;
+  priorityScore: number;
+  title: string;
+  guidance: string;
+  rationale: string;
+  cautionTag?: RecommendationCautionTag;
+  dedupeKey: string;
+}
+
+export type HomeContextStatus =
+  | "confirmed"
+  | "partial"
+  | "skipped"
+  | "not_provided";
+
+export interface DailyIndoorGuidanceResponse {
+  engineVersion: "p2-deterministic-v1";
+  summaryHeadline: string;
+  measurementNotice: string;
+  homeContextStatus: HomeContextStatus;
+  confirmedHomeFields: string[];
+  recommendations: IndoorGuidanceRecommendation[];
+}
+
 export interface DailyRoutineAiEnhancement {
   mode: GuidanceMode;
   provider: "gemini" | null;
@@ -185,6 +262,8 @@ export interface DailyRoutineAiEnhancement {
   pollutantExplanation: string | null;
   precautionNote: string | null;
   slotInsights: Partial<Record<DailyPlanSlotId, DailyPlanSlotAiInsight>>;
+  indoorSummary?: string | null;
+  indoorCategoryNotes?: Partial<Record<IndoorGuidanceCategory, string>>;
 }
 
 export interface DailyRoutinePlanResponse {
@@ -202,5 +281,6 @@ export interface DailyRoutinePlanResponse {
     slots: DailyPlanSlot[];
   };
   contextualRecommendations: RecommendationItem[];
+  indoorGuidance?: DailyIndoorGuidanceResponse;
   aiEnhancement?: DailyRoutineAiEnhancement;
 }

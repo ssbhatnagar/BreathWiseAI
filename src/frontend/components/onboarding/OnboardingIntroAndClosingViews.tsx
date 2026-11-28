@@ -181,6 +181,19 @@ export function OnboardingReviewView() {
             ? (["sensitivities"] as const)
             : ([] as const)),
         ] as const)),
+    ...(skippedSteps.includes("home")
+      ? ([] as OnboardingProfileFieldKey[])
+      : ([
+          "homeType",
+          "ventilationPreference",
+          "purifierStatus",
+          ...(isEditedOrConfirmed("hasAirPurifier")
+            ? (["hasAirPurifier"] as const)
+            : ([] as const)),
+          ...(isEditedOrConfirmed("indoorEmissions")
+            ? (["indoorEmissions"] as const)
+            : ([] as const)),
+        ] as const)),
     ...(skippedSteps.includes("routine")
       ? ([] as OnboardingProfileFieldKey[])
       : ([
@@ -302,17 +315,15 @@ export function OnboardingReviewView() {
     },
     {
       label: "Home Environment",
-      statusText: skippedSteps.includes("home")
-        ? "Skipped · Reserved for upcoming indoor guidance"
-        : homeConfirmedCount === 0
-          ? "Default example · Saved for upcoming indoor guidance (not used in today's plan)"
-          : homeConfirmedCount < homeEntries.length
-            ? "Partially edited · Saved for upcoming indoor guidance (not used in today's plan)"
-            : "Edited by you · Saved for upcoming indoor guidance (not used in today's plan)",
+      statusText: buildDomainStatusText(
+        skippedSteps.includes("home"),
+        homeState,
+        homeEntries.length
+      ),
       value: skippedSteps.includes("home")
         ? "Skipped during setup (remains unknown for recommendations)"
         : homeConfirmedCount > 0 && homeConfirmedCount < homeEntries.length
-          ? `${formatActivePrefix(homeState)}: ${homeState.editedOrConfirmed.join(", ")} · Not used in today's daily plan`
+          ? `${formatActivePrefix(homeState)}: ${homeState.editedOrConfirmed.join(", ")} · Untouched defaults excluded from daily plan`
           : homeConfirmedCount === homeEntries.length
             ? `${formatActivePrefix(homeState)}: ${homeState.editedOrConfirmed.join(", ")}`
             : `${draft.homeType} · ${draft.ventilationPreference} · ${draft.purifierStatus} · Emissions: ${emissionsText}`,
@@ -320,7 +331,7 @@ export function OnboardingReviewView() {
         !skippedSteps.includes("home") &&
         homeConfirmedCount > 0 &&
         homeState.untouched.length > 0
-          ? `Untouched defaults (not saved as yours): ${homeState.untouched.join(" · ")}`
+          ? `Untouched defaults (not active): ${homeState.untouched.join(" · ")}`
           : null,
       href: "/onboarding/home",
       action: "Edit",

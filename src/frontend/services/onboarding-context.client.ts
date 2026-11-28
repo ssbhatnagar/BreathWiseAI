@@ -7,25 +7,27 @@ import type {
   CommuteModeOption,
   DepartureWindowOption,
   FieldProvenance,
+  HomeTypeOption,
+  IndoorEmissionOption,
   OnboardingStepKey,
   OutdoorHabitOption,
+  PurifierStatusOption,
+  RoutineHomeInput,
   RoutineHouseholdInput,
   RoutineLifestyleInput,
   RoutineProfileInput,
   SensitivityOption,
+  VentilationPreferenceOption,
   WorkModalityOption,
 } from "@/shared/types/routine";
+
+export type { PurifierStatusOption };
 
 export interface OnboardingVisualLocation {
   city?: string | null;
   state?: string | null;
   country?: string | null;
 }
-
-export type PurifierStatusOption =
-  | "Yes, active"
-  | "Planning to buy"
-  | "No purifier";
 
 export type OnboardingLocationOrigin = "gps" | "manual_city_reference";
 
@@ -460,6 +462,25 @@ export function buildConfirmedRoutineProfileInput(
     household.sensitivities = session.draft.sensitivities as SensitivityOption[];
   }
 
+  const home: RoutineHomeInput = {};
+  if (isConfirmed("homeType", "home")) {
+    home.homeType = session.draft.homeType as HomeTypeOption;
+  }
+  if (isConfirmed("ventilationPreference", "home")) {
+    home.ventilationPreference = session.draft
+      .ventilationPreference as VentilationPreferenceOption;
+  }
+  if (isConfirmed("purifierStatus", "home")) {
+    home.purifierStatus = session.draft.purifierStatus;
+  }
+  if (isConfirmed("hasAirPurifier", "home")) {
+    home.hasAirPurifier = session.draft.hasAirPurifier;
+  }
+  if (isConfirmed("indoorEmissions", "home")) {
+    home.indoorEmissions = session.draft
+      .indoorEmissions as IndoorEmissionOption[];
+  }
+
   const routine: RoutineLifestyleInput = {};
   if (isConfirmed("commuteMode", "routine")) {
     routine.commuteMode = session.draft.commuteMode as CommuteModeOption;
@@ -484,6 +505,7 @@ export function buildConfirmedRoutineProfileInput(
 
   return {
     ...(Object.keys(household).length > 0 ? { household } : {}),
+    ...(Object.keys(home).length > 0 ? { home } : {}),
     ...(Object.keys(routine).length > 0 ? { routine } : {}),
     skippedSteps: [...session.skippedSteps],
     fieldProvenance: filteredProvenance,

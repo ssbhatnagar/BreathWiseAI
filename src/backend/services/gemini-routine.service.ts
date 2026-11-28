@@ -3,6 +3,7 @@ import {
   type GeminiProviderResult,
 } from "@/backend/providers/gemini.provider";
 import { buildDailyRoutinePlanFromContext } from "@/backend/services/daily-routine.service";
+import { buildIndoorGuidance } from "@/backend/services/indoor-guidance.service";
 import {
   assembleRoutineContext,
   type AssembleRoutineContextOptions,
@@ -12,13 +13,17 @@ import type { PollutantId } from "@/shared/types/api";
 import type {
   AiFallbackReason,
   AirQualitySeverityTier,
+  DailyIndoorGuidanceResponse,
   DailyPlanSlotAiInsight,
   DailyPlanSlotId,
   DailyRoutineAiEnhancement,
   DailyRoutinePlanResponse,
+  HomeContextStatus,
+  IndoorGuidanceCategory,
   OnboardingStepKey,
   ProfileCompletenessSummary,
   RoutineAirQualityState,
+  RoutineHomeInput,
   RoutineHouseholdInput,
   RoutineLifestyleInput,
   RoutineLocationContextSummary,
@@ -31,18 +36,30 @@ const VALID_SLOT_IDS: readonly DailyPlanSlotId[] = [
   "evening",
 ];
 
+const VALID_INDOOR_CATEGORIES: readonly IndoorGuidanceCategory[] = [
+  "general_precaution",
+  "ventilation",
+  "purifier",
+  "emission_source",
+];
+
 const ALLOWED_TOP_KEYS = new Set([
   "personalizedSummary",
   "pollutantExplanation",
   "precautionNote",
   "slotInsights",
+  "indoorSummary",
+  "indoorCategoryNotes",
 ]);
 
 const MEDICAL_CLAIM_PATTERN =
   /\b(diagnos(?:e|is|ing)|prescrib(?:e|ed|ing)|dosage|medication dose|start taking|stop taking|cure|treat(?:ing|ment)?\s+(?:your\s+)?(?:asthma|disease|condition)|clinical diagnosis)\b/i;
 
 const INDOOR_AQI_CLAIM_PATTERN =
-  /\b(indoor\s+aqi\s*(?:is|of|=|:)?\s*\d+|measured\s+indoor|inside\s+(?:your\s+)?home\s+aqi)\b/i;
+  /\b(indoor\s+aqi\s*(?:is|of|=|:)?\s*\d+|measured\s+indoor|inside\s+(?:your\s+)?home\s+aqi|indoor\s+(?:pm2\.?5|pm10)\s*(?:is|of|=|:)\s*\d+)\b/i;
+
+const PURIFIER_GUARANTEE_PATTERN =
+  /\b(purifier\s+(?:guarantees|eliminates\s+all|makes\s+indoor\s+air\s+100%|ensures\s+completely\s+safe)|replace\s+(?:your\s+)?filter\s+every\s+\d+\s*(?:days?|weeks?|months?)|reduces\s+indoor\s+(?:aqi|pm2\.?5)\s+by\s+\d+%)\b/i;
 
 const ESTIMATED_AS_MEASURED_PATTERN =
   /\b(measured\s+reduction\s+of|proven\s+to\s+reduce\s+(?:exposure|pm2\.?5)\s+by|reduces\s+(?:pm2\.?5|exposure)\s+by\s+\d+%)\b/i;
@@ -86,6 +103,7 @@ export interface GeminiRoutineGroundingContext {
   };
   confirmedPreferences: {
     household: RoutineHouseholdInput | null;
+    home: RoutineHomeInput | null;
     routine: RoutineLifestyleInput | null;
     completenessStatus: ProfileCompletenessSummary["status"];
     confirmedDomains: OnboardingStepKey[];
@@ -103,6 +121,16 @@ export interface GeminiRoutineGroundingContext {
     }>;
     contextualTitles: string[];
   };
+  deterministicIndoor?: {
+    summaryHeadline: string;
+    homeContextStatus: HomeContextStatus;
+    confirmedHomeFields: string[];
+    recommendations: Array<{
+      category: IndoorGuidanceCategory;
+      severity: string;
+      title: string;
+    }>;
+  } | null;
 }
 
 export interface BuildAiRoutineOptions extends AssembleRoutineContextOptions {
@@ -124,7 +152,8 @@ const GEMINI_ROUTINE_SYSTEM_INSTRUCTION = [
   "Ground every statement strictly in the provided JSON context (verified AQI state, dominant pollutant, confirmed preferences, and deterministic baseline guidance).",
   "Privacy & Provenance rules: NEVER reference skipped onboarding steps or untouched defaults as confirmed facts. NEVER output latitude/longitude coordinates.",
   "Safety rules: NEVER invent or alter AQI numbers, pollutant values, routes, travel durations, ETAs, or ungrounded clock times.",
-  "NEVER make medical diagnoses, prescribe medication/dosages, claim indoor AQI was measured, or state estimated reductions as measured measurements.",
+  "NEVER make medical diagnoses, prescribe medication/dosages, claim indoor AQI was measured, claim a purifier guarantees safe indoor air or invent filter schedules, or state estimated reductions as measured results.",
+  "When deterministicIndoor is present, concisely explain its approved precautions in indoorSummary and optional indoorCategoryNotes grounded strictly in confirmedPreferences.home (never assuming skipped or unconfirmed home settings).",
   "If airQuality.state is UNAVAILABLE or MISSING_LOCATION, or airQuality.canReferenceNumericAqi is false, explicitly acknowledge unavailable live readings and never fabricate a numeric AQI.",
   "If airQuality.state is STALE, clearly keep stale-reading caution and never claim real-time freshness.",
   "If airQuality.severityTier is SEVERE, reinforce indoor precautions and never encourage outdoor exercise.",
@@ -159,6 +188,20 @@ export const GEMINI_ROUTINE_RESPONSE_SCHEMA: Record<string, unknown> = {
         },
       },
     },
+    indoorSummary: { type: ["string", "null"] },
+    indoorCategoryNotes: {
+      type: "array",
+      maxItems: 4,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["category", "note"],
+        properties: {
+          category: { type: "string", enum: [...VALID_INDOOR_CATEGORIES] },
+          note: { type: "string" },
+        },
+      },
+    },
   },
 };
 
@@ -172,7 +215,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  */
 export function buildGeminiGroundingContext(
   context: AssembledRoutineContext,
-  deterministicPlan: DailyRoutinePlanResponse
+  deterministicPlan: DailyRoutinePlanResponse,
+  indoorGuidance?: DailyIndoorGuidanceResponse
 ): GeminiRoutineGroundingContext {
   const aq = context.airQuality;
   const canReferenceNumericAqi =
@@ -203,6 +247,9 @@ export function buildGeminiGroundingContext(
     },
     confirmedPreferences: {
       household: context.profile.household ?? null,
+      home: context.profile.skippedSteps.includes("home")
+        ? null
+        : (context.profile.home ?? null),
       routine: context.profile.routine ?? null,
       completenessStatus: context.profileCompleteness.status,
       confirmedDomains: context.profileCompleteness.confirmedDomains,
@@ -222,6 +269,20 @@ export function buildGeminiGroundingContext(
         (item) => item.title
       ),
     },
+    ...(indoorGuidance
+      ? {
+          deterministicIndoor: {
+            summaryHeadline: indoorGuidance.summaryHeadline,
+            homeContextStatus: indoorGuidance.homeContextStatus,
+            confirmedHomeFields: indoorGuidance.confirmedHomeFields,
+            recommendations: indoorGuidance.recommendations.map((rec) => ({
+              category: rec.category,
+              severity: rec.severity,
+              title: rec.title,
+            })),
+          },
+        }
+      : {}),
   };
 }
 
@@ -298,6 +359,7 @@ function violatesSafetyGuardrails(
     if (
       MEDICAL_CLAIM_PATTERN.test(text) ||
       INDOOR_AQI_CLAIM_PATTERN.test(text) ||
+      PURIFIER_GUARANTEE_PATTERN.test(text) ||
       ESTIMATED_AS_MEASURED_PATTERN.test(text) ||
       ROUTE_OR_ETA_PATTERN.test(text) ||
       GPS_DECIMAL_PATTERN.test(text) ||
@@ -419,10 +481,55 @@ export function validateGeminiRoutineOutput(
     slotInsights[slotId] = { slotId, headline, guidance };
   }
 
+  let indoorSummary: string | null = null;
+  if (
+    parsed.indoorSummary !== null &&
+    parsed.indoorSummary !== undefined
+  ) {
+    indoorSummary = validateNonEmptyText(parsed.indoorSummary, 10, 350);
+    if (!indoorSummary) {
+      return { ok: false, reason: "schema_validation_failed" };
+    }
+  }
+
+  const indoorCategoryNotes: Partial<Record<IndoorGuidanceCategory, string>> =
+    {};
+  if (parsed.indoorCategoryNotes !== undefined) {
+    if (
+      !Array.isArray(parsed.indoorCategoryNotes) ||
+      parsed.indoorCategoryNotes.length > 4
+    ) {
+      return { ok: false, reason: "schema_validation_failed" };
+    }
+    const seenCategories = new Set<IndoorGuidanceCategory>();
+    for (const entry of parsed.indoorCategoryNotes) {
+      if (!isPlainRecord(entry)) {
+        return { ok: false, reason: "schema_validation_failed" };
+      }
+      const category = entry.category as IndoorGuidanceCategory;
+      if (
+        !VALID_INDOOR_CATEGORIES.includes(category) ||
+        seenCategories.has(category)
+      ) {
+        return { ok: false, reason: "schema_validation_failed" };
+      }
+      const note = validateNonEmptyText(entry.note, 10, 260);
+      if (!note) {
+        return { ok: false, reason: "schema_validation_failed" };
+      }
+      seenCategories.add(category);
+      indoorCategoryNotes[category] = note;
+    }
+  }
+
   const allTexts = [
     personalizedSummary,
     precautionNote,
     ...(pollutantExplanation ? [pollutantExplanation] : []),
+    ...(indoorSummary ? [indoorSummary] : []),
+    ...Object.values(indoorCategoryNotes).filter(
+      (v): v is string => typeof v === "string"
+    ),
     ...Object.values(slotInsights).flatMap((slot) =>
       slot ? [slot.headline, slot.guidance] : []
     ),
@@ -443,6 +550,10 @@ export function validateGeminiRoutineOutput(
       pollutantExplanation,
       precautionNote,
       slotInsights,
+      ...(indoorSummary !== null ? { indoorSummary } : {}),
+      ...(Object.keys(indoorCategoryNotes).length > 0
+        ? { indoorCategoryNotes }
+        : {}),
     },
   };
 }
@@ -463,8 +574,8 @@ function buildFallbackEnhancement(
 }
 
 /**
- * Orchestrates validated P1-C deterministic planning and optional Gemini AI personalization.
- * Always fails closed to deterministic P1-C guidance on any configuration, network, schema, or safety issue.
+ * Orchestrates validated P1-C deterministic planning, P2 deterministic indoor guidance,
+ * and optional Gemini AI personalization. Always fails closed to deterministic P1-C + P2 output.
  */
 export async function buildAiEnhancedDailyRoutinePlan(
   rawInput: unknown,
@@ -472,8 +583,13 @@ export async function buildAiEnhancedDailyRoutinePlan(
 ): Promise<DailyRoutinePlanResponse> {
   const context = await assembleRoutineContext(rawInput, options);
   const deterministicPlan = buildDailyRoutinePlanFromContext(context, options);
+  const indoorGuidance = buildIndoorGuidance(context);
 
-  const grounding = buildGeminiGroundingContext(context, deterministicPlan);
+  const grounding = buildGeminiGroundingContext(
+    context,
+    deterministicPlan,
+    indoorGuidance
+  );
   const callProvider =
     options?.geminiProviderFn ?? requestGeminiStructuredGuidance;
 
@@ -489,6 +605,7 @@ export async function buildAiEnhancedDailyRoutinePlan(
   if (!providerResult.ok) {
     return {
       ...deterministicPlan,
+      indoorGuidance,
       aiEnhancement: buildFallbackEnhancement(providerResult.reason),
     };
   }
@@ -502,12 +619,14 @@ export async function buildAiEnhancedDailyRoutinePlan(
   if (!validated.ok) {
     return {
       ...deterministicPlan,
+      indoorGuidance,
       aiEnhancement: buildFallbackEnhancement(validated.reason),
     };
   }
 
   return {
     ...deterministicPlan,
+    indoorGuidance,
     aiEnhancement: validated.enhancement,
   };
 }

@@ -416,6 +416,13 @@ export function OnboardingHomeView() {
           <Link href="/onboarding/routine" className={styles.primaryLinkCta}>
             Continue to Routine →
           </Link>
+          <Link
+            href="/onboarding/routine"
+            className={styles.secondaryLinkCta}
+            onClick={() => skipOnboardingStep("home")}
+          >
+            Skip for now
+          </Link>
         </div>
       </div>
     </OnboardingScreenLayout>

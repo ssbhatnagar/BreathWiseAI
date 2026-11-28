@@ -5,6 +5,7 @@ import {
   type NormalizedPollutantReading,
   type PollutantId,
 } from "@/backend/types/air-quality";
+import { getCpcbApiKey } from "@/backend/validators/env";
 import { AppError, ValidationError } from "@/shared/utils/errors";
 
 const CPCB_RESOURCE_URL =
@@ -236,17 +237,16 @@ export function parseCpcbResponse(rawPayload: unknown): CpcbStationSnapshot[] {
   return Array.from(stationsByKey.values());
 }
 
-function getCpcbApiKey(): string {
-  const rawKey = process.env.DATA_GOV_IN_API_KEY;
-  const trimmedKey = typeof rawKey === "string" ? rawKey.trim() : "";
-  if (trimmedKey.length === 0) {
+function requireCpcbApiKey(): string {
+  const apiKey = getCpcbApiKey();
+  if (!apiKey) {
     throw new AppError(
       "CPCB_CONFIG_ERROR",
       "Server configuration for CPCB data provider is missing.",
       500
     );
   }
-  return trimmedKey;
+  return apiKey;
 }
 
 function buildCpcbRequestUrl(
@@ -321,7 +321,7 @@ export async function fetchCpcbObservations(
     );
   }
 
-  const apiKey = getCpcbApiKey();
+  const apiKey = requireCpcbApiKey();
   const requestUrl = buildCpcbRequestUrl(apiKey, options);
   const canUseCache = !options?.fetchImpl && !options?.bypassCache;
   const cacheKey = requestUrl.replace(/api-key=[^&]+/, "api-key=[REDACTED]");

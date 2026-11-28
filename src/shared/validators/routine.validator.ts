@@ -3,12 +3,17 @@ import {
   COMMUTE_MODE_OPTIONS,
   DEPARTURE_WINDOW_OPTIONS,
   FIELD_PROVENANCE_VALUES,
+  HOME_TYPE_OPTIONS,
+  INDOOR_EMISSION_OPTIONS,
   ONBOARDING_STEP_KEYS,
   OUTDOOR_HABIT_OPTIONS,
+  PURIFIER_STATUS_OPTIONS,
   SENSITIVITY_OPTIONS,
+  VENTILATION_PREFERENCE_OPTIONS,
   WORK_MODALITY_OPTIONS,
   type FieldProvenance,
   type OnboardingStepKey,
+  type RoutineHomeInput,
   type RoutineHouseholdInput,
   type RoutineLifestyleInput,
   type RoutineProfileInput,
@@ -163,6 +168,87 @@ function validateHousehold(
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
+function validateHomeFields(
+  raw: unknown,
+  skippedSet: ReadonlySet<OnboardingStepKey>,
+  provenanceMap: Partial<Record<string, FieldProvenance>>
+): RoutineHomeInput | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!isPlainRecord(raw)) {
+    throw new ValidationError("Invalid home payload. Expected an object.", {
+      field: "home",
+    });
+  }
+
+  const normalized: RoutineHomeInput = {};
+
+  if (raw.homeType !== undefined) {
+    const val = assertEnumMember(raw.homeType, HOME_TYPE_OPTIONS, "homeType");
+    if (isFieldConfirmed("homeType", "home", skippedSet, provenanceMap)) {
+      normalized.homeType = val;
+    }
+  }
+
+  if (raw.ventilationPreference !== undefined) {
+    const val = assertEnumMember(
+      raw.ventilationPreference,
+      VENTILATION_PREFERENCE_OPTIONS,
+      "ventilationPreference"
+    );
+    if (
+      isFieldConfirmed("ventilationPreference", "home", skippedSet, provenanceMap)
+    ) {
+      normalized.ventilationPreference = val;
+    }
+  }
+
+  if (raw.purifierStatus !== undefined) {
+    const val = assertEnumMember(
+      raw.purifierStatus,
+      PURIFIER_STATUS_OPTIONS,
+      "purifierStatus"
+    );
+    if (isFieldConfirmed("purifierStatus", "home", skippedSet, provenanceMap)) {
+      normalized.purifierStatus = val;
+    }
+  }
+
+  if (raw.hasAirPurifier !== undefined) {
+    if (typeof raw.hasAirPurifier !== "boolean") {
+      throw new ValidationError("Invalid hasAirPurifier. Expected a boolean.", {
+        field: "hasAirPurifier",
+      });
+    }
+    if (isFieldConfirmed("hasAirPurifier", "home", skippedSet, provenanceMap)) {
+      normalized.hasAirPurifier = raw.hasAirPurifier;
+    }
+  }
+
+  if (raw.indoorEmissions !== undefined) {
+    if (!Array.isArray(raw.indoorEmissions)) {
+      throw new ValidationError("Invalid indoorEmissions. Expected an array.", {
+        field: "indoorEmissions",
+      });
+    }
+    const validatedEmissions = Array.from(
+      new Set(
+        raw.indoorEmissions.map((entry) =>
+          assertEnumMember(entry, INDOOR_EMISSION_OPTIONS, "indoorEmissions")
+        )
+      )
+    );
+    if (
+      isFieldConfirmed("indoorEmissions", "home", skippedSet, provenanceMap)
+    ) {
+      normalized.indoorEmissions = validatedEmissions;
+    }
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
 function validateRoutineFields(
   raw: unknown,
   skippedSet: ReadonlySet<OnboardingStepKey>,
@@ -271,6 +357,11 @@ export function validateDailyRoutineRequest(
     skippedSet,
     fieldProvenance
   );
+  const home = validateHomeFields(
+    input.profile.home,
+    skippedSet,
+    fieldProvenance
+  );
   const routine = validateRoutineFields(
     input.profile.routine,
     skippedSet,
@@ -281,6 +372,7 @@ export function validateDailyRoutineRequest(
     location,
     profile: {
       ...(household ? { household } : {}),
+      ...(home ? { home } : {}),
       ...(routine ? { routine } : {}),
       skippedSteps,
       fieldProvenance,

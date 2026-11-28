@@ -56,6 +56,20 @@ export function getServerEnv(
 }
 
 /**
+ * Reads the server-only CPCB (data.gov.in) API key cleanly without throwing or exposing env values.
+ */
+export function getCpcbApiKey(
+  envSource: Record<string, string | undefined> = process.env
+): string | null {
+  const raw = envSource.DATA_GOV_IN_API_KEY;
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
  * Reads the server-only Mappls REST key cleanly without throwing or exposing env values.
  */
 export function getMapplsRestKey(

@@ -45,6 +45,20 @@ function isValidAiEnhancement(value: unknown): boolean {
   return true;
 }
 
+function isValidIndoorGuidance(value: unknown): boolean {
+  if (value === undefined) {
+    return true;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const indoor = value as Record<string, unknown>;
+  return (
+    indoor.engineVersion === "p2-deterministic-v1" &&
+    Array.isArray(indoor.recommendations)
+  );
+}
+
 function isValidPlanResponse(value: unknown): value is DailyRoutinePlanResponse {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -56,7 +70,8 @@ function isValidPlanResponse(value: unknown): value is DailyRoutinePlanResponse 
     candidate.dailyPlan !== null &&
     Array.isArray(candidate.dailyPlan.slots) &&
     Array.isArray(candidate.contextualRecommendations) &&
-    isValidAiEnhancement(candidate.aiEnhancement)
+    isValidAiEnhancement(candidate.aiEnhancement) &&
+    isValidIndoorGuidance(candidate.indoorGuidance)
   );
 }
 

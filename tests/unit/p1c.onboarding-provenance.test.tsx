@@ -553,12 +553,12 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
     );
   });
 
-  it("FUNC-03 & FUNC-05: distinguishes untouched/partial/full/skipped Home Review states and handles GPS Review labels without activating P2", () => {
+  it("FUNC-03 & FUNC-05: distinguishes untouched/partial/full/skipped Home Review states and activates confirmed Home preferences cleanly", () => {
     // 0. Untouched Home defaults on Review
     const { unmount: unmountUntouched } = render(<OnboardingReviewPage />);
     expect(
-      screen.getByText(/Default example · Saved for upcoming indoor guidance \(not used in today's plan\)/i)
-    ).toBeInTheDocument();
+      screen.getAllByText(/Default example · Excluded unless edited/i).length
+    ).toBeGreaterThanOrEqual(3);
     expect(
       screen.getByText(/Apartment \/ High-Rise · Windows usually open · No purifier/i)
     ).toBeInTheDocument();
@@ -589,18 +589,22 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
       screen.getByText(/Precise GPS coordinates \(active\)/i)
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Partially edited · Saved for upcoming indoor guidance \(not used in today's plan\)/i)
+      screen.getByText(/Partially edited · Only edited items active/i)
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Edited: Purifier: Yes, active · Not used in today's daily plan/i)
+      screen.getByText(/Edited: Purifier: Yes, active · Untouched defaults excluded from daily plan/i)
     ).toBeInTheDocument();
     expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
     unmountPartial();
 
-    // Verify daily-routine payload still omits Home fields and untouched indoorEmissions provenance stays undefined
+    // Verify daily-routine payload includes ONLY modified Home fields while untouched indoorEmissions stays excluded
     const partialSession = readOnboardingSession();
     expect(partialSession.fieldProvenance.indoorEmissions).toBeUndefined();
     expect(buildConfirmedRoutineProfileInput(partialSession)).toEqual({
+      home: {
+        purifierStatus: "Yes, active",
+        hasAirPurifier: true,
+      },
       skippedSteps: [],
       fieldProvenance: {
         purifierStatus: "user_modified",
@@ -613,7 +617,7 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
     writeOnboardingDraftPatch({ indoorEmissions: [] });
     const { unmount: unmountEmissions } = render(<OnboardingReviewPage />);
     expect(
-      screen.getByText(/Edited: Emissions: None selected · Not used in today's daily plan/i)
+      screen.getByText(/Edited: Emissions: None selected · Untouched defaults excluded from daily plan/i)
     ).toBeInTheDocument();
     expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
     unmountEmissions();
@@ -650,10 +654,7 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
 
     const { unmount: unmountFull } = render(<OnboardingReviewPage />);
     expect(screen.getAllByText(/New Delhi, Delhi/i).length).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getByText(/Edited by you · Saved for upcoming indoor guidance \(not used in today's plan\)/i)
-    ).toBeInTheDocument();
-    expect(screen.getAllByText(/Edited by you · Active in daily plan/i)).toHaveLength(2);
+    expect(screen.getAllByText(/Edited by you · Active in daily plan/i)).toHaveLength(3);
     expect(screen.getByText(/Sensitivities: None selected/i)).toBeInTheDocument();
     expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
 
@@ -671,6 +672,13 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
       adultsCount: 2,
       sensitivities: [],
     });
+    expect(fullProfile.home).toEqual({
+      homeType: "Independent House",
+      ventilationPreference: "Sealed during smog",
+      purifierStatus: "Yes, active",
+      hasAirPurifier: true,
+      indoorEmissions: ["Incense / Dhoop"],
+    });
     expect(fullProfile.routine).toEqual({
       commuteMode: "Walking",
       departureWindow: "Before 8:00 AM",
@@ -683,8 +691,7 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
     skipOnboardingStep("home");
     skipOnboardingStep("routine");
     const { unmount: unmountSkipped } = render(<OnboardingReviewPage />);
-    expect(screen.getByText(/Skipped · Reserved for upcoming indoor guidance/i)).toBeInTheDocument();
-    expect(screen.getByText(/Skipped · Excluded from daily plan/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Skipped · Excluded from daily plan/i)).toHaveLength(2);
     expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
     unmountSkipped();
     confirmReviewedFields(["commuteMode"]);
