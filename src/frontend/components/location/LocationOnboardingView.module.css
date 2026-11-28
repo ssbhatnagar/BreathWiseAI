@@ -672,6 +672,21 @@
   color: #85958e;
 }
 
+.pollutantSupplementaryBox {
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed rgba(133, 149, 142, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.pollutantSupplementaryValue {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #dfe6e5;
+}
+
 .skeletonGroup {
   display: flex;
   flex-direction: column;

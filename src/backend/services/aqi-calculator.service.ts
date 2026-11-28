@@ -489,3 +489,94 @@ export function resolveStationAqi(
     subIndices: preservedSubIndices,
   };
 }
+
+function isValidCpcbSubIndexReading(reading: NormalizedPollutantReading): boolean {
+  if (
+    reading.status !== "available" ||
+    reading.valueSemantic !== "unverified_provider_snapshot" ||
+    reading.unit !== null ||
+    typeof reading.value !== "number" ||
+    !Number.isInteger(reading.value) ||
+    reading.value < 0 ||
+    reading.value > MAX_CPCB_AQI
+  ) {
+    return false;
+  }
+
+  if (
+    reading.min !== null &&
+    (!Number.isInteger(reading.min) ||
+      reading.min < 0 ||
+      reading.min > MAX_CPCB_AQI ||
+      reading.min > reading.value)
+  ) {
+    return false;
+  }
+
+  if (
+    reading.max !== null &&
+    (!Number.isInteger(reading.max) ||
+      reading.max < 0 ||
+      reading.max > MAX_CPCB_AQI ||
+      reading.max < reading.value)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Derives overall station AQI strictly via CPCB National AQI aggregation rules (CUPS/82/2014-15)
+ * from validated dimensionless [0, 500] integer CPCB 3b01bcb8 sub-index records:
+ * requires >= 3 valid distinct pollutants including at least one of PM2.5 or PM10,
+ * and takes the maximum pollutant sub-index as the overall station AQI.
+ */
+export function resolveCpcbSubIndexAqi(
+  station: CpcbStationSnapshot
+): AqiResolution {
+  const subIndicesByPollutant = new Map<PollutantId, number>();
+
+  for (const reading of station.pollutants) {
+    if (subIndicesByPollutant.has(reading.pollutantId)) {
+      continue;
+    }
+    if (isValidCpcbSubIndexReading(reading)) {
+      subIndicesByPollutant.set(reading.pollutantId, reading.value as number);
+    }
+  }
+
+  const subIndices = Object.fromEntries(
+    subIndicesByPollutant
+  ) as Partial<Record<PollutantId, number>>;
+  const hasParticulateMatter =
+    subIndicesByPollutant.has("PM2.5") || subIndicesByPollutant.has("PM10");
+
+  if (
+    subIndicesByPollutant.size < MIN_REQUIRED_POLLUTANTS ||
+    !hasParticulateMatter
+  ) {
+    return unavailableAqi(
+      "Insufficient verified CPCB sub-index pollutants to compute overall AQI.",
+      subIndices
+    );
+  }
+
+  let maxAqi = -1;
+  let dominantPollutant: PollutantId | null = null;
+  for (const [pollutantId, subIndex] of subIndicesByPollutant.entries()) {
+    if (subIndex > maxAqi) {
+      maxAqi = subIndex;
+      dominantPollutant = pollutantId;
+    }
+  }
+
+  return {
+    aqi: maxAqi,
+    aqiCategory: getAqiCategory(maxAqi),
+    aqiStatus: "CALCULATED",
+    aqiMethod: "cpcb_subindex_aggregation",
+    dominantPollutant,
+    subIndices,
+  };
+}

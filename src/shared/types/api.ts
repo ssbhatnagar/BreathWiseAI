@@ -42,6 +42,23 @@ export type PollutantValueSemantic =
   | "verified_concentration"
   | "unverified_provider_snapshot";
 
+export type FreshnessStatus = "FRESH" | "STALE" | "UNAVAILABLE";
+
+export type AirQualitySource =
+  | "CPCB (data.gov.in)"
+  | "OpenAQ v3"
+  | "CPCB (data.gov.in) + OpenAQ v3";
+
+export interface SupplementaryPollutantConcentration {
+  value: number;
+  unit: string;
+  source: "OpenAQ v3";
+  observedAt: string;
+  freshness: FreshnessStatus;
+  ageHours: number;
+  stationName: string;
+}
+
 export interface NormalizedPollutantReading {
   pollutantId: PollutantId;
   value: number | null;
@@ -52,9 +69,13 @@ export interface NormalizedPollutantReading {
   valueSemantic?: PollutantValueSemantic;
   averagingPeriodHours?: number | null;
   hourlyCoverageCount?: number | null;
+  source?: string;
+  observedAt?: string | null;
+  freshness?: FreshnessStatus;
+  ageHours?: number | null;
+  stationName?: string;
+  supplementaryConcentration?: SupplementaryPollutantConcentration;
 }
-
-export type FreshnessStatus = "FRESH" | "STALE" | "UNAVAILABLE";
 
 export type AqiStatus =
   | "OFFICIAL"
@@ -62,7 +83,11 @@ export type AqiStatus =
   | "SEVERE_THRESHOLD_EXCEEDED"
   | "UNAVAILABLE";
 
-export type AqiMethod = "official_cpcb" | "calculated_cpcb_breakpoints" | null;
+export type AqiMethod =
+  | "official_cpcb"
+  | "calculated_cpcb_breakpoints"
+  | "cpcb_subindex_aggregation"
+  | null;
 
 export interface AirQualityStationSummary {
   name: string;
@@ -74,6 +99,16 @@ export interface AirQualityStationSummary {
   observedAt: string | null;
 }
 
+export interface NearbyOpenAqSupplementarySummary {
+  stationName: string;
+  distanceKm: number;
+  observedAt: string;
+  freshness: FreshnessStatus;
+  ageHours: number;
+  source: "OpenAQ v3";
+  pollutants: NormalizedPollutantReading[];
+}
+
 export interface AirQualityResponse {
   status: "fresh" | "stale" | "unavailable";
   freshness: FreshnessStatus;
@@ -81,11 +116,13 @@ export interface AirQualityResponse {
   aqiCategory: string | null;
   aqiStatus: AqiStatus;
   aqiMethod: AqiMethod;
+  aqiSource?: "CPCB (data.gov.in)" | "OpenAQ v3" | null;
   dominantPollutant: PollutantId | null;
   subIndices?: Partial<Record<PollutantId, number>>;
   severeThresholdPollutants?: PollutantId[];
   station: AirQualityStationSummary | null;
   pollutants: NormalizedPollutantReading[];
-  source: "CPCB (data.gov.in)";
+  nearbySupplementaryStation?: NearbyOpenAqSupplementarySummary;
+  source: AirQualitySource;
   reason?: string;
 }

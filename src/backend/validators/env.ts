@@ -82,3 +82,17 @@ export function getGeoNamesUsername(
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
+
+/**
+ * Reads the server-only OpenAQ v3 API key cleanly without throwing or exposing env values.
+ */
+export function getOpenAqApiKey(
+  envSource: Record<string, string | undefined> = process.env
+): string | null {
+  const raw = envSource.OPENAQ_API_KEY;
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}

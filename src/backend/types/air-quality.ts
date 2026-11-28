@@ -1,27 +1,33 @@
 import type {
   AirQualityResponse,
+  AirQualitySource,
   AirQualityStationSummary,
   AqiMethod,
   AqiStatus,
   FreshnessStatus,
   MeasurementStatus,
+  NearbyOpenAqSupplementarySummary,
   NormalizedPollutantReading,
   PollutantId,
   PollutantValueSemantic,
+  SupplementaryPollutantConcentration,
 } from "@/shared/types/api";
 import type { Coordinates } from "@/shared/types/location";
 
 export type {
   AirQualityResponse,
+  AirQualitySource,
   AirQualityStationSummary,
   AqiMethod,
   AqiStatus,
   Coordinates,
   FreshnessStatus,
   MeasurementStatus,
+  NearbyOpenAqSupplementarySummary,
   NormalizedPollutantReading,
   PollutantId,
   PollutantValueSemantic,
+  SupplementaryPollutantConcentration,
 };
 
 export interface CpcbStationSnapshot {
@@ -83,6 +89,51 @@ export interface FetchCpcbOptions {
   offset?: number;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  bypassCache?: boolean;
+}
+
+export interface OpenAqPollutantObservation {
+  pollutantId: PollutantId;
+  sensorId: number;
+  value: number;
+  unit: string;
+  observedAtIso: string;
+  averagingPeriodHours: number | null;
+  hourlyCoverageCount: number | null;
+  isCalculationEligibleUnit: boolean;
+}
+
+export interface OpenAqStationSnapshot {
+  locationId: number;
+  station: string;
+  city: string;
+  state: string;
+  latitude: number;
+  longitude: number;
+  observedAtIso: string;
+  isVerifiedGovernment: boolean;
+  pollutants: OpenAqPollutantObservation[];
+}
+
+export interface OpenAqFetchResult {
+  status: "ok" | "unconfigured" | "error";
+  stations: OpenAqStationSnapshot[];
+  reason?: string;
+}
+
+export interface OpenAqProviderPort {
+  fetchOpenAqObservations: (
+    query: {
+      latitude: number;
+      longitude: number;
+      city?: string;
+      state?: string;
+      preferredStationName?: string;
+      now?: () => Date;
+      bypassCache?: boolean;
+    },
+    options?: { fetchImpl?: typeof fetch; timeoutMs?: number }
+  ) => Promise<OpenAqFetchResult>;
 }
 
 export interface SensitiveGroupFlags {
@@ -106,4 +157,5 @@ export interface AirQualityContextInput {
   sensitiveGroupFlags?: SensitiveGroupFlags;
   now?: () => Date;
   provider?: AirQualityProviderPort;
+  openAqProvider?: OpenAqProviderPort;
 }

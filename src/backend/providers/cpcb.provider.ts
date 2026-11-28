@@ -13,6 +13,21 @@ const DEFAULT_CPCB_LIMIT = 500;
 const MAX_CPCB_LIMIT = 1000;
 const DEFAULT_CPCB_OFFSET = 0;
 const DEFAULT_CPCB_TIMEOUT_MS = 8000;
+const CPCB_CACHE_TTL_MS = 10 * 60 * 1000;
+
+interface CpcbCacheEntry {
+  expiresAtMs: number;
+  stations: CpcbStationSnapshot[];
+}
+
+const cpcbObservationCache = new Map<string, CpcbCacheEntry>();
+
+/**
+ * Clears in-memory CPCB response cache (for tests or manual resets).
+ */
+export function clearCpcbCache(): void {
+  cpcbObservationCache.clear();
+}
 
 const VALID_POLLUTANT_IDS = new Set<PollutantId>([
   "PM2.5",
@@ -308,6 +323,15 @@ export async function fetchCpcbObservations(
 
   const apiKey = getCpcbApiKey();
   const requestUrl = buildCpcbRequestUrl(apiKey, options);
+  const canUseCache = !options?.fetchImpl && !options?.bypassCache;
+  const cacheKey = requestUrl.replace(/api-key=[^&]+/, "api-key=[REDACTED]");
+  if (canUseCache) {
+    const cached = cpcbObservationCache.get(cacheKey);
+    if (cached && cached.expiresAtMs > Date.now()) {
+      return cached.stations;
+    }
+  }
+
   const fetchFn = options?.fetchImpl ?? fetch;
   const timeoutMs =
     typeof options?.timeoutMs === "number" && options.timeoutMs > 0
@@ -364,5 +388,12 @@ export async function fetchCpcbObservations(
     );
   }
 
-  return parseCpcbResponse(rawPayload);
+  const stations = parseCpcbResponse(rawPayload);
+  if (canUseCache) {
+    cpcbObservationCache.set(cacheKey, {
+      expiresAtMs: Date.now() + CPCB_CACHE_TTL_MS,
+      stations,
+    });
+  }
+  return stations;
 }

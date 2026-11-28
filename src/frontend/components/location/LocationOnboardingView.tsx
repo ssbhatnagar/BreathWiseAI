@@ -45,6 +45,9 @@ function formatAqiMethodLabel(method: AirQualityResponse["aqiMethod"]): string {
   if (method === "calculated_cpcb_breakpoints") {
     return "Calculated CPCB Sub-Index";
   }
+  if (method === "cpcb_subindex_aggregation") {
+    return "CPCB Sub-Index Aggregation";
+  }
   return "CPCB";
 }
 
@@ -225,6 +228,7 @@ function renderOutdoorAqiBody(params: {
         <div className={styles.accuracyTag}>
           {formatAqiMethodLabel(data.aqiMethod)}
           {data.dominantPollutant ? ` · Dominant: ${data.dominantPollutant}` : ""}
+          {data.aqiSource ? ` · AQI Source: ${data.aqiSource}` : ""}
         </div>
       </div>
 
@@ -238,9 +242,9 @@ function renderOutdoorAqiBody(params: {
             {data.aqiStatus !== "SEVERE_THRESHOLD_EXCEEDED" && (
               <p className={styles.pollutantSubtext}>
                 The nearest monitoring station and observation timestamp are shown below.
-                Overall AQI is withheld because the upstream feed omits verified overall
-                AQI, units, and 24-hour coverage metadata—pollutant snapshot figures are not
-                an overall AQI score.
+                Overall AQI is withheld because verified overall AQI or complete CPCB-compliant
+                pollutant criteria were not satisfied—pollutant snapshot figures are not an
+                overall AQI score.
               </p>
             )}
           </div>
@@ -264,6 +268,9 @@ function renderOutdoorAqiBody(params: {
               Observed: {formatObservedTimestamp(data.station.observedAt)}
             </span>
           )}
+          <span className={styles.pollutantSubtext}>
+            Freshness: {data.freshness}
+          </span>
         </div>
       )}
 
@@ -271,6 +278,13 @@ function renderOutdoorAqiBody(params: {
         <div className={styles.pollutantGrid}>
           {data.pollutants.map((reading) => {
             const { valueText, rangeText } = formatPollutantCard(reading);
+            const isVerifiedSubIndex =
+              reading.valueSemantic === "unverified_provider_snapshot" &&
+              !reading.unit &&
+              data.aqiMethod === "cpcb_subindex_aggregation" &&
+              reading.status === "available";
+            const supplementary = reading.supplementaryConcentration;
+
             return (
               <div key={reading.pollutantId} className={styles.pollutantTile}>
                 <span className={styles.pollutantLabel}>{reading.pollutantId}</span>
@@ -285,14 +299,76 @@ function renderOutdoorAqiBody(params: {
                 )}
                 {reading.valueSemantic === "unverified_provider_snapshot" && (
                   <span className={styles.pollutantSubtext}>
-                    {reading.unit
-                      ? "Provider snapshot"
-                      : "Unverified snapshot (unit omitted)"}
+                    {isVerifiedSubIndex
+                      ? "CPCB Sub-Index (0–500)"
+                      : reading.unit
+                        ? reading.source === "OpenAQ v3"
+                          ? "Measured (raw unit)"
+                          : "Provider snapshot"
+                        : "Unverified snapshot (unit omitted)"}
                   </span>
+                )}
+                {(reading.source || reading.observedAt || reading.freshness === "STALE") && (
+                  <span className={styles.pollutantSubtext}>
+                    {reading.source ? reading.source : ""}
+                    {reading.observedAt
+                      ? `${reading.source ? " · " : ""}${formatObservedTimestamp(
+                          reading.observedAt
+                        )}`
+                      : ""}
+                    {reading.freshness === "STALE" && typeof reading.ageHours === "number"
+                      ? ` · Stale (${reading.ageHours.toFixed(1)}h old)`
+                      : ""}
+                  </span>
+                )}
+                {supplementary && (
+                  <div className={styles.pollutantSupplementaryBox}>
+                    <span className={styles.pollutantSupplementaryValue}>
+                      {supplementary.value} {supplementary.unit}
+                    </span>
+                    <span className={styles.pollutantSubtext}>
+                      {supplementary.source} · {formatObservedTimestamp(supplementary.observedAt)}
+                      {supplementary.freshness === "STALE"
+                        ? ` · Stale (${supplementary.ageHours.toFixed(1)}h old)`
+                        : ""}
+                    </span>
+                  </div>
                 )}
               </div>
             );
           })}
+        </div>
+      )}
+
+      {data.nearbySupplementaryStation && (
+        <div
+          className={styles.stationMetaBox}
+          data-testid="nearby-openaq-supplementary"
+        >
+          <span className={styles.pollutantLabel}>
+            Nearby Measured Concentrations · {data.nearbySupplementaryStation.source}
+          </span>
+          <span className={styles.stationName}>
+            {data.nearbySupplementaryStation.stationName}
+          </span>
+          <span className={styles.pollutantSubtext}>
+            {formatDistanceKm(data.nearbySupplementaryStation.distanceKm)} away ·{" "}
+            {formatObservedTimestamp(data.nearbySupplementaryStation.observedAt)}
+            {data.nearbySupplementaryStation.freshness === "STALE"
+              ? ` · Stale (${data.nearbySupplementaryStation.ageHours.toFixed(1)}h old)`
+              : ` · ${data.nearbySupplementaryStation.freshness}`}
+          </span>
+          <div className={styles.pollutantGrid}>
+            {data.nearbySupplementaryStation.pollutants.map((item) => (
+              <div key={item.pollutantId} className={styles.pollutantTile}>
+                <span className={styles.pollutantLabel}>{item.pollutantId}</span>
+                <div className={styles.pollutantValueRow}>
+                  <span className={styles.pollutantValue}>{item.value ?? "Unavailable"}</span>
+                  {item.unit && <span className={styles.pollutantUnit}>{item.unit}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -813,7 +889,7 @@ export function LocationOnboardingView({
           >
             GeoNames
           </a>{" "}
-          (CC BY 4.0) · Outdoor AQI sourced strictly from CPCB (data.gov.in).
+          (CC BY 4.0) · Outdoor telemetry sourced from CPCB (data.gov.in) &amp; OpenAQ v3.
         </footer>
       </div>
     </div>
