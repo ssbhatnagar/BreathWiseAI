@@ -1,153 +1,120 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import OnboardingIndexPage from "@/app/onboarding/page";
+import type { ReactNode } from "react";
 import OnboardingWelcomePage from "@/app/onboarding/welcome/page";
 import OnboardingHouseholdPage from "@/app/onboarding/household/page";
 import OnboardingHomePage from "@/app/onboarding/home/page";
 import OnboardingRoutinePage from "@/app/onboarding/routine/page";
-import OnboardingReviewPage from "@/app/onboarding/review/page";
 import OnboardingCompletionPage from "@/app/onboarding/completion/page";
-import { ONBOARDING_SCREENS } from "@/frontend/constants/onboarding-flow";
+import OnboardingReviewRedirectPage from "@/app/onboarding/review/page";
 import {
+  readOnboardingSession,
   resetOnboardingDraft,
-  writeOnboardingDraftPatch,
   writeOnboardingVisualLocation,
 } from "@/frontend/services/onboarding-context.client";
+import { ReduxProvider } from "@/frontend/store";
+import { ROUTES } from "@/shared/constants/app";
+import { MAX_HOUSEHOLD_MEMBERS } from "@/shared/types/routine";
 
+const mockPush = jest.fn();
 const mockRedirect = jest.fn();
+
 jest.mock("next/navigation", () => ({
-  redirect: (url: string) => mockRedirect(url),
+  useRouter: () => ({ push: mockPush, replace: mockPush }),
+  redirect: (...args: unknown[]) => mockRedirect(...args),
 }));
 
-describe("Slice 2 Checkpoint B — Seven-Screen Stitch Onboarding Integration", () => {
+function renderWithRedux(ui: ReactNode) {
+  return render(<ReduxProvider>{ui}</ReduxProvider>);
+}
+
+describe("Slice 2 Checkpoint B — Revised Compact Onboarding Journey Integration", () => {
   beforeEach(() => {
     resetOnboardingDraft();
-    mockRedirect.mockClear();
+    mockPush.mockReset();
+    mockRedirect.mockReset();
   });
 
-  it("maps all seven canonical screen routes and progress counts cleanly and redirects /onboarding", () => {
-    expect(Object.keys(ONBOARDING_SCREENS)).toHaveLength(7);
-    OnboardingIndexPage();
-    expect(mockRedirect).toHaveBeenCalledWith("/onboarding/welcome");
+  it("renders Welcome with clean skyline hero and Step 1 CTA to location", () => {
+    renderWithRedux(<OnboardingWelcomePage />);
+
+    const hero = screen.getByTestId("atmospheric-backdrop-hero");
+    expect(hero).toHaveAttribute("data-stage", "welcome");
+    expect(hero).toHaveAttribute("data-landmark", "indian-skyline");
+    expect(
+      screen.getByRole("link", { name: /Let's Get Started/i })
+    ).toHaveAttribute("href", ROUTES.ONBOARDING_LOCATION);
   });
 
-  it("renders Screen 1 Welcome aligned with Stitch P1–P3 overview and /onboarding/location CTA", () => {
+  it("renders Screen 2 Household with individual member creation (+ Add Adult/Child/Senior), sensitivities, pets, and 20-member cap", () => {
     writeOnboardingVisualLocation({
       city: "Jaipur",
       state: "Rajasthan",
       country: "India",
     });
 
-    render(<OnboardingWelcomePage />);
-
-    expect(screen.getByText(/Step 01 \/ 04/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", {
-        level: 1,
-        name: /Breathe with clarity/i,
-      })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Low-Emission Daily Routines/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Indoor Air Quality Guidance/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Environmental Sustainability Impact/i)
-    ).toBeInTheDocument();
-
-    const hero = screen.getByTestId("atmospheric-backdrop-hero");
-    expect(hero).toHaveAttribute("data-stage", "welcome");
-    expect(hero).toHaveAttribute("data-stage-number", "1");
-    expect(hero).toHaveAttribute("data-landmark", "hawa-mahal");
-
-    const cta = screen.getByRole("link", { name: /Get Started/i });
-    expect(cta).toHaveAttribute("href", "/onboarding/location");
-  });
-
-  it("renders Screen 3 Household aligned with Stitch steppers, sensitivity sub-badges, Prefer not to say, and Skip link", () => {
-    writeOnboardingVisualLocation({
-      city: "Bengaluru",
-      state: "Karnataka",
-      country: "India",
-    });
-
-    render(<OnboardingHouseholdPage />);
-
-    expect(screen.getByText("Step 2 of 5")).toBeInTheDocument();
-    expect(screen.getByText(/High Respiratory Volume/i)).toBeInTheDocument();
-    expect(screen.getByText(/Cardio-Vascular Sensitive/i)).toBeInTheDocument();
-    expect(screen.getByText(/Daily Transit Exposure/i)).toBeInTheDocument();
+    renderWithRedux(<OnboardingHouseholdPage />);
 
     const hero = screen.getByTestId("atmospheric-backdrop-hero");
     expect(hero).toHaveAttribute("data-stage", "household");
-    expect(hero).toHaveAttribute("data-stage-number", "3");
-    expect(hero).toHaveAttribute("data-landmark", "vidhana-soudha");
+    expect(hero).toHaveAttribute("data-landmark", "hawa-mahal");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Increase children count/i })
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Decrease children count/i })
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Increase seniors count/i })
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Decrease seniors count/i })
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Increase adults count/i })
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Decrease adults count/i })
-    );
-    expect(screen.getByTestId("household-total-badge")).toHaveTextContent(
-      /3 MEMBERS SELECTED/i
-    );
+    fireEvent.click(screen.getByRole("button", { name: /\+ Add Adult/i }));
+    fireEvent.click(screen.getByRole("button", { name: /\+ Add Child/i }));
+    fireEvent.click(screen.getByRole("button", { name: /\+ Add Senior/i }));
 
-    const preferNotBtn = screen.getByRole("button", {
+    // Newest member appears at top with per-member sensitivity controls
+    const asthmaButtons = screen.getAllByRole("button", {
+      name: /Asthma \/ Sensitive Airways/i,
+    });
+    expect(asthmaButtons.length).toBe(3);
+    fireEvent.click(asthmaButtons[0]);
+    expect(asthmaButtons[0]).toHaveAttribute("aria-pressed", "true");
+
+    const preferNotBtns = screen.getAllByRole("button", {
       name: /Prefer not to say/i,
     });
-    fireEvent.click(preferNotBtn);
-    expect(preferNotBtn).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(preferNotBtns[0]);
+    expect(preferNotBtns[0]).toHaveAttribute("aria-pressed", "true");
+    expect(asthmaButtons[0]).toHaveAttribute("aria-pressed", "false");
 
-    const cardiacChip = screen.getByRole("button", {
-      name: /Cardiac Sensitivity/i,
+    const petsBtn = screen.getByRole("button", {
+      name: /Pets \/ indoor allergens present/i,
     });
-    fireEvent.click(cardiacChip);
-    expect(cardiacChip).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(cardiacChip);
-    expect(cardiacChip).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(petsBtn);
+    expect(petsBtn).toHaveAttribute("aria-pressed", "true");
 
-    expect(screen.getByRole("link", { name: /Go back/i })).toHaveAttribute(
-      "href",
-      "/onboarding/location"
-    );
     expect(
-      screen.getByRole("link", { name: /Continue to Home/i })
-    ).toHaveAttribute("href", "/onboarding/home");
-    expect(screen.getByRole("link", { name: /Skip for now/i })).toHaveAttribute(
-      "href",
-      "/onboarding/home"
-    );
+      screen.getByRole("link", { name: /Continue to Home Context/i })
+    ).toHaveAttribute("href", ROUTES.ONBOARDING_HOME);
+    expect(
+      screen.getByRole("link", { name: /Skip for now/i })
+    ).toHaveAttribute("href", ROUTES.ONBOARDING_HOME);
+
+    // Add up to MAX_HOUSEHOLD_MEMBERS (already added 3, add 17 more -> capped at 20)
+    const addAdultBtn = screen.getByRole("button", { name: /\+ Add Adult/i });
+    for (let i = 3; i < MAX_HOUSEHOLD_MEMBERS; i += 1) {
+      fireEvent.click(addAdultBtn);
+    }
+    expect(addAdultBtn).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /\+ Add Child/i })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /\+ Add Senior/i })
+    ).toBeDisabled();
   });
 
-  it("renders Screen 4 Home aligned with Stitch architecture, openings, purifier status, and indoor emissions without API calls", () => {
+  it("renders Screen 3 Home with strict compact cards (A, B, C, F) and zero external API calls", () => {
     const fetchMock = jest.fn();
-    const hadFetch = typeof globalThis.fetch === "function";
     const originalFetch = globalThis.fetch;
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     try {
-      render(<OnboardingHomePage />);
+      renderWithRedux(<OnboardingHomePage />);
 
-      expect(
-        screen.getByLabelText("Onboarding progress: Step 3 of 5")
-      ).toBeInTheDocument();
+      expect(screen.getAllByText(/Step 3 of 4/i).length).toBeGreaterThanOrEqual(1);
       const hero = screen.getByTestId("atmospheric-backdrop-hero");
       expect(hero).toHaveAttribute("data-stage", "home");
-      expect(hero).toHaveAttribute("data-stage-number", "4");
       expect(hero).toHaveAttribute("data-landmark", "indian-skyline");
 
       const villaRadio = screen.getByRole("radio", {
@@ -156,17 +123,21 @@ describe("Slice 2 Checkpoint B — Seven-Screen Stitch Onboarding Integration", 
       fireEvent.click(villaRadio);
       expect(villaRadio).toHaveAttribute("aria-checked", "true");
 
+      const threeRooms = screen.getByRole("button", { name: /3 rooms/i });
+      fireEvent.click(threeRooms);
+      expect(threeRooms).toHaveAttribute("aria-pressed", "true");
+
       const sealedChip = screen.getByRole("button", {
         name: /Sealed during smog/i,
       });
       fireEvent.click(sealedChip);
       expect(sealedChip).toHaveAttribute("aria-pressed", "true");
 
-      const purifierActiveRadio = screen.getByRole("radio", {
-        name: /Yes, active/i,
+      const balconyChip = screen.getByRole("button", {
+        name: /Has balcony \/ terrace/i,
       });
-      fireEvent.click(purifierActiveRadio);
-      expect(purifierActiveRadio).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(balconyChip);
+      expect(balconyChip).toHaveAttribute("aria-pressed", "true");
 
       const incenseChip = screen.getByRole("button", {
         name: /Incense \/ Dhoop/i,
@@ -174,36 +145,37 @@ describe("Slice 2 Checkpoint B — Seven-Screen Stitch Onboarding Integration", 
       fireEvent.click(incenseChip);
       expect(incenseChip).toHaveAttribute("aria-pressed", "true");
 
+      // Legacy Air Purifier card must not appear on Screen 3 Home
+      expect(screen.queryByRole("radio", { name: /Yes, active/i })).not.toBeInTheDocument();
+
       expect(
-        screen.getByRole("link", { name: /Continue to Routine/i })
-      ).toHaveAttribute("href", "/onboarding/routine");
+        screen.getByRole("link", { name: /Continue to Lifestyle & Routine/i })
+      ).toHaveAttribute("href", ROUTES.ONBOARDING_ROUTINE);
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
-      if (hadFetch) {
-        globalThis.fetch = originalFetch;
-      } else {
-        delete (globalThis as { fetch?: typeof fetch }).fetch;
-      }
+      globalThis.fetch = originalFetch;
     }
   });
 
-  it("renders Screen 5 Routine aligned with Stitch commute, departure window, work modality, and outdoor habits", () => {
+  it("renders Screen 4 Progressive Lifestyle & Routine aligned with India Gate landmark and CTA to /onboarding/completion", () => {
     writeOnboardingVisualLocation({
       city: "New Delhi",
       state: "Delhi",
       country: "India",
     });
 
-    render(<OnboardingRoutinePage />);
+    renderWithRedux(<OnboardingRoutinePage />);
 
-    expect(screen.getByText("Step 4 of 5")).toBeInTheDocument();
+    expect(screen.getAllByText(/Step 4 of 4/i).length).toBeGreaterThanOrEqual(1);
     const hero = screen.getByTestId("atmospheric-backdrop-hero");
     expect(hero).toHaveAttribute("data-stage", "routine");
-    expect(hero).toHaveAttribute("data-stage-number", "5");
     expect(hero).toHaveAttribute("data-landmark", "india-gate");
 
+    fireEvent.click(screen.getByRole("button", { name: /^Office Worker/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Outdoor Activities/i }));
+
     const cyclingBtn = screen.getByRole("radio", {
-      name: /Cycling/i,
+      name: /^Cycling/i,
     });
     fireEvent.click(cyclingBtn);
     expect(cyclingBtn).toHaveAttribute("aria-checked", "true");
@@ -214,79 +186,35 @@ describe("Slice 2 Checkpoint B — Seven-Screen Stitch Onboarding Integration", 
     fireEvent.click(earlyWindowBtn);
     expect(earlyWindowBtn).toHaveAttribute("aria-pressed", "true");
 
-    const remoteBtn = screen.getByRole("button", {
-      name: /Remote \/ Home/i,
-    });
-    fireEvent.click(remoteBtn);
-    expect(remoteBtn).toHaveAttribute("aria-pressed", "true");
-
-    const habitBtn = screen.getByRole("button", {
-      name: /Errands on Foot/i,
-    });
-    fireEvent.click(habitBtn);
-    expect(habitBtn).toHaveAttribute("aria-pressed", "true");
-
-    expect(screen.queryByText(/64%/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Review Setup/i })).toHaveAttribute(
-      "href",
-      "/onboarding/review"
-    );
+    expect(
+      screen.getByRole("link", { name: /Get My Recommendations/i })
+    ).toHaveAttribute("href", ROUTES.ONBOARDING_COMPLETION);
   });
 
-  it("renders Screen 6 Review and Screen 7 Completion aligned with Stitch emotional callout & non-measurement rules", () => {
+  it("renders read-only Recommendation Generation Screen and redirects legacy /onboarding/review to /recommendations", () => {
     writeOnboardingVisualLocation({
       city: "Jaipur",
       state: "Rajasthan",
       country: "India",
     });
-    writeOnboardingDraftPatch({
-      purifierStatus: "Yes, active",
-      hasAirPurifier: true,
-    });
 
-    const { unmount: unmountHousehold } = render(<OnboardingHouseholdPage />);
+    const { unmount } = renderWithRedux(<OnboardingCompletionPage />);
     expect(
-      screen.getByTestId("atmospheric-backdrop-hero")
-    ).toHaveAttribute("data-landmark", "hawa-mahal");
-    unmountHousehold();
-
-    const { unmount: unmountReview } = render(<OnboardingReviewPage />);
-    expect(screen.getByText(/Step 5 of 5/i)).toBeInTheDocument();
-    const reviewHero = screen.getByTestId("atmospheric-backdrop-hero");
-    expect(reviewHero).toHaveAttribute("data-stage", "review");
-    expect(reviewHero).toHaveAttribute("data-stage-number", "6");
-    expect(reviewHero).toHaveAttribute("data-landmark", "hawa-mahal");
-    expect(screen.queryByText(/80%/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Yes, active/i)).toBeInTheDocument();
-    expect(screen.getByText(/Three Pillars Context/i)).toBeInTheDocument();
-    expect(screen.getByText("Daily Routine Guidance")).toBeInTheDocument();
-    expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: /Confirm & Complete Onboarding/i })
-    ).toHaveAttribute("href", "/onboarding/completion");
-    unmountReview();
-
-    resetOnboardingDraft();
-    const { unmount: unmountReviewFallback } = render(<OnboardingReviewPage />);
-    expect(screen.getByText(/Indian City Fallback/i)).toBeInTheDocument();
-    expect(screen.getByText(/No purifier/i)).toBeInTheDocument();
-    unmountReviewFallback();
-
-    render(<OnboardingCompletionPage />);
-    const completionHero = screen.getByTestId("atmospheric-backdrop-hero");
-    expect(completionHero).toHaveAttribute("data-stage", "completion");
-    expect(completionHero).toHaveAttribute("data-stage-number", "7");
-    expect(completionHero).toHaveAttribute("data-landmark", "indian-skyline");
-    expect(screen.getByText("Indian Urban Horizon")).toBeInTheDocument();
-    expect(
-      screen.getByText(/This is what we want you to experience in real life too/i)
+      screen.getByRole("heading", { name: /Generating Your Personal Report/i })
     ).toBeInTheDocument();
-    expect(screen.getByText("Indoor Protection")).toBeInTheDocument();
-    expect(screen.getByText("Sustainable Impact")).toBeInTheDocument();
-    expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("note")).toHaveTextContent(
-      /visual transformation is a metaphor/i
-    );
-    expect(screen.queryByText(/AQI 28/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/P1 — Low-Emission Daily Routines/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/P2 — Indoor Air Quality Hacks/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/P3 — Sustainable Alternatives/i)
+    ).toBeInTheDocument();
+    expect(readOnboardingSession().draft.visualLocation?.city).toBe("Jaipur");
+    unmount();
+
+    OnboardingReviewRedirectPage();
+    expect(mockRedirect).toHaveBeenCalledWith(ROUTES.RECOMMENDATIONS);
   });
 });

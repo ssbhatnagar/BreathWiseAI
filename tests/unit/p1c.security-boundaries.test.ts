@@ -25,12 +25,21 @@ describe("P1-C Phase 3: Security, Persistence & Pillar Boundary Audit", () => {
     path.join(root, "src/backend/services/daily-routine.service.ts"),
   ];
 
-  it("contains zero browser storage APIs across src/frontend and src/app", () => {
+  it("isolates browser storage solely to Redux localStorage persistence (zero cookies/sessionStorage/indexedDB)", () => {
     for (const file of [...frontendFiles, ...appFiles]) {
+      const normalized = file.replace(/\\/g, "/");
       const content = fs.readFileSync(file, "utf8");
-      expect(content).not.toMatch(
-        /localStorage|sessionStorage|document\.cookie|indexedDB/
-      );
+      expect(content).not.toMatch(/sessionStorage|document\.cookie|indexedDB/);
+
+      if (normalized.endsWith("/src/frontend/store/persistence.ts")) {
+        expect(content).toContain("breathewise.mvp.state.v1");
+        const codeOnly = content.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+        expect(codeOnly).not.toMatch(
+          /apiKey|secret|credential|bearer|authorization|GEMINI|DATAGOV|GEONAMES/i
+        );
+      } else {
+        expect(content).not.toMatch(/localStorage/);
+      }
     }
   });
 

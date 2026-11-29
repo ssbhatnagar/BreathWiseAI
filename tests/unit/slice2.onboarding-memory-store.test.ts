@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { renderToString } from "react-dom/server";
-import { createElement } from "react";
+import { createElement, type ComponentType, type ReactNode } from "react";
+import { Provider } from "react-redux";
+import { render } from "@testing-library/react";
 import OnboardingWelcomePage from "@/app/onboarding/welcome/page";
 import OnboardingCompletionPage from "@/app/onboarding/completion/page";
 import { resolveCityLandmark } from "@/frontend/constants/city-landmarks";
@@ -13,36 +15,56 @@ import {
   writeOnboardingDraftPatch,
   writeOnboardingVisualLocation,
 } from "@/frontend/services/onboarding-context.client";
+import {
+  appStore,
+  householdSlice,
+  makeMvpStore,
+  ReduxProvider,
+} from "@/frontend/store";
 
-describe("Slice 2 Checkpoint B Correction — In-memory onboarding visual store (no browser persistence)", () => {
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+}));
+
+describe("Slice 2 Checkpoint B Correction — Redux-backed onboarding store & SSR isolation", () => {
   beforeEach(() => {
     resetOnboardingDraft();
   });
 
-  it("never calls localStorage or sessionStorage during reads, updates, or resets", () => {
-    const localGet = jest.spyOn(Storage.prototype, "getItem");
-    const localSet = jest.spyOn(Storage.prototype, "setItem");
+  it("never calls sessionStorage during updates and persists only non-secret Redux key in localStorage after client mount", () => {
+    window.sessionStorage.clear();
+    expect(readOnboardingDraft()).toEqual(DEFAULT_ONBOARDING_DRAFT);
 
-    try {
-      expect(readOnboardingDraft()).toEqual(DEFAULT_ONBOARDING_DRAFT);
-      writeOnboardingVisualLocation({
-        city: "Jaipur",
-        state: "Rajasthan",
-        country: "India",
-      });
-      writeOnboardingDraftPatch({ childrenCount: 2, hasAirPurifier: true });
-      expect(readOnboardingDraft().visualLocation?.city).toBe("Jaipur");
-      expect(readOnboardingDraft().childrenCount).toBe(2);
+    render(createElement(ReduxProvider, null, createElement("div")));
 
-      resetOnboardingDraft();
-      expect(readOnboardingDraft()).toEqual(DEFAULT_ONBOARDING_DRAFT);
+    writeOnboardingVisualLocation({
+      city: "Jaipur",
+      state: "Rajasthan",
+      country: "India",
+    });
+    appStore.dispatch(
+      householdSlice.actions.addHouseholdMemberTop({
+        ageGroup: "child",
+        id: "c-test-1",
+      })
+    );
+    appStore.dispatch(
+      householdSlice.actions.addHouseholdMemberTop({
+        ageGroup: "child",
+        id: "c-test-2",
+      })
+    );
+    expect(readOnboardingDraft().visualLocation?.city).toBe("Jaipur");
+    expect(readOnboardingDraft().childrenCount).toBe(2);
 
-      expect(localGet).not.toHaveBeenCalled();
-      expect(localSet).not.toHaveBeenCalled();
-    } finally {
-      localGet.mockRestore();
-      localSet.mockRestore();
-    }
+    const stored = window.localStorage.getItem("breathewise.mvp.state.v1");
+    expect(stored).not.toBeNull();
+    expect(stored).toContain('"city":"Jaipur"');
+
+    resetOnboardingDraft();
+    expect(readOnboardingDraft()).toEqual(DEFAULT_ONBOARDING_DRAFT);
+    expect(window.localStorage.getItem("breathewise.mvp.state.v1")).toBeNull();
+    expect(window.sessionStorage.length).toBe(0);
   });
 
   it("contains zero browser persistence APIs in onboarding-context.client.ts source", () => {
@@ -101,14 +123,28 @@ describe("Slice 2 Checkpoint B Correction — In-memory onboarding visual store 
       country: "India",
     });
 
-    const htmlWelcome = renderToString(createElement(OnboardingWelcomePage));
+    const ReduxTestProvider = Provider as unknown as ComponentType<{
+      store: ReturnType<typeof makeMvpStore>;
+      children?: ReactNode;
+    }>;
+    const htmlWelcome = renderToString(
+      createElement(
+        ReduxTestProvider,
+        { store: makeMvpStore() },
+        createElement(OnboardingWelcomePage)
+      )
+    );
     const htmlCompletion = renderToString(
-      createElement(OnboardingCompletionPage)
+      createElement(
+        ReduxTestProvider,
+        { store: makeMvpStore() },
+        createElement(OnboardingCompletionPage)
+      )
     );
 
-    // Server snapshot uses DEFAULT_ONBOARDING_DRAFT (generic skyline), never client Jaipur state
+    // Server per-request store uses initial state (generic skyline), never client Jaipur state
     expect(htmlWelcome).toContain('data-landmark="indian-skyline"');
     expect(htmlWelcome).not.toContain('data-landmark="hawa-mahal"');
-    expect(htmlCompletion).toContain('data-landmark="indian-skyline"');
+    expect(htmlCompletion).toContain("Generating Your Personal Report");
   });
 });

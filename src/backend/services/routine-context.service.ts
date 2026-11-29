@@ -46,18 +46,27 @@ function projectSensitiveGroupFlags(
     };
   }
 
-  const sensitivities = household.sensitivities ?? [];
-  const hasAsthma = sensitivities.includes("Asthma / Sensitive Airways");
-  const hasCardiacOrAllergies = sensitivities.some(
-    (item) =>
-      item === "Cardiac Sensitivity" ||
-      item === "Seasonal Allergies" ||
-      item === "Pregnancy Care"
-  );
+  const sensitivities = new Set<string>(household.sensitivities ?? []);
+  const members = household.members ?? [];
+  for (const member of members) {
+    for (const s of member.sensitivities ?? []) {
+      sensitivities.add(s);
+    }
+  }
+
+  const hasAsthma = sensitivities.has("Asthma / Sensitive Airways");
+  const hasCardiacOrAllergies =
+    sensitivities.has("Cardiac Sensitivity") ||
+    sensitivities.has("Seasonal Allergies") ||
+    sensitivities.has("Pregnancy Care");
 
   return {
-    hasChildren: (household.childrenCount ?? 0) > 0,
-    hasSeniors: (household.seniorsCount ?? 0) > 0,
+    hasChildren:
+      (household.childrenCount ?? 0) > 0 ||
+      members.some((m) => m.ageGroup === "child"),
+    hasSeniors:
+      (household.seniorsCount ?? 0) > 0 ||
+      members.some((m) => m.ageGroup === "senior"),
     hasAsthma,
     hasCardiacOrAllergies,
   };
@@ -119,11 +128,22 @@ function computeProfileCompleteness(
   if (profile.household && !skippedSet.has("household")) {
     confirmedDomains.push("household");
   }
-  if (profile.routine && !skippedSet.has("routine")) {
+  if (profile.home && !skippedSet.has("home")) {
+    confirmedDomains.push("home");
+  }
+  if (
+    (profile.routine || profile.sustainability) &&
+    !skippedSet.has("routine")
+  ) {
     confirmedDomains.push("routine");
   }
 
-  const coreDomains: OnboardingStepKey[] = ["location", "household", "routine"];
+  const coreDomains: OnboardingStepKey[] = [
+    "location",
+    "household",
+    "home",
+    "routine",
+  ];
   const missingDomains = coreDomains.filter(
     (domain) => !confirmedDomains.includes(domain) && !skippedSet.has(domain)
   );

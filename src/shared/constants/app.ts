@@ -15,7 +15,17 @@ export const ROUTES = {
   LOCATION_MANUAL_GEOCODE_API: "/api/location/manual-geocode",
   AIR_QUALITY_OUTDOOR_API: "/api/air-quality/outdoor",
   DAILY_ROUTINE_API: "/api/recommendations/daily-routine",
+  GENERATE_PILLAR_BUNDLE_API: "/api/recommendations/generate",
+  FINAL_PLAN_API: "/api/recommendations/final-plan",
   ONBOARDING_LOCATION: "/onboarding/location",
+  ONBOARDING_HOUSEHOLD: "/onboarding/household",
+  ONBOARDING_HOME: "/onboarding/home",
+  ONBOARDING_ROUTINE: "/onboarding/routine",
+  ONBOARDING_COMPLETION: "/onboarding/completion",
+  RECOMMENDATIONS: "/recommendations",
+  RECOMMENDATIONS_P1: "/recommendations/p1",
+  RECOMMENDATIONS_P2: "/recommendations/p2",
+  RECOMMENDATIONS_P3: "/recommendations/p3",
   DAILY_PLAN: "/daily-plan",
 } as const;
 

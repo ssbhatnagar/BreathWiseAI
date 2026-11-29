@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { LocationOnboardingView } from "@/frontend/components/location/LocationOnboardingView";
+import type { ReactNode } from "react";
 import OnboardingHouseholdPage from "@/app/onboarding/household/page";
+import OnboardingHomePage from "@/app/onboarding/home/page";
 import OnboardingRoutinePage from "@/app/onboarding/routine/page";
-import OnboardingReviewPage from "@/app/onboarding/review/page";
-import OnboardingCompletionPage from "@/app/onboarding/completion/page";
+import { LocationOnboardingView } from "@/frontend/components/location/LocationOnboardingView";
+import { OnboardingReviewView } from "@/frontend/components/onboarding";
 import { DailyPlanView } from "@/frontend/components/routine";
 import {
   buildConfirmedRoutineProfileInput,
@@ -15,128 +16,97 @@ import {
   writeOnboardingLocationContext,
   writeOnboardingVisualLocation,
 } from "@/frontend/services/onboarding-context.client";
+import {
+  appStore,
+  householdSlice,
+  lifestyleSlice,
+  ReduxProvider,
+} from "@/frontend/store";
+import { ROUTES } from "@/shared/constants/app";
+
+const mockPush = jest.fn();
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush, replace: mockPush }),
+}));
+
+function renderWithRedux(ui: ReactNode) {
+  return render(<ReduxProvider>{ui}</ReduxProvider>);
+}
 
 describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Confirmed", () => {
   beforeEach(() => {
     resetOnboardingDraft();
+    mockPush.mockReset();
   });
 
-  it("never confirms preselected defaults when fields are untouched or Passive Continue is used", () => {
-    render(<OnboardingHouseholdPage />);
-    expect(screen.getByTestId("household-total-badge")).toHaveTextContent(
-      "3 MEMBERS SELECTED"
-    );
-
+  it("never confirms untouched defaults when household/home/routine have zero edits", () => {
     const session = readOnboardingSession();
-    expect(session.touchedFields).toEqual([]);
     expect(session.confirmedFields).toEqual([]);
-    expect(buildConfirmedRoutineProfileInput(session)).toEqual({
-      skippedSteps: [],
-      fieldProvenance: {},
-    });
-  });
+    expect(session.fieldProvenance).toEqual({});
 
-  it("keeps untouched displayed household, home, routine defaults and asthma sensitivity as default_untouched after Review confirmation and clearly labels them", () => {
-    render(<OnboardingReviewPage />);
-
-    expect(
-      screen.getAllByText(/Default example · Excluded unless edited/i).length
-    ).toBeGreaterThanOrEqual(2);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /Confirm displayed summary details/i })
-    );
-
-    expect(
-      screen.getByRole("button", {
-        name: /Reviewed · 0 edited preferences active \(untouched defaults excluded\)/i,
-      })
-    ).toBeInTheDocument();
-
-    const session = readOnboardingSession();
-    // Displayed defaults must remain default_untouched — never promoted to user_confirmed
-    expect(session.fieldProvenance.childrenCount).toBe("default_untouched");
-    expect(session.fieldProvenance.seniorsCount).toBe("default_untouched");
-    expect(session.fieldProvenance.adultsCount).toBe("default_untouched");
-    expect(session.fieldProvenance.commuteMode).toBe("default_untouched");
-    expect(session.fieldProvenance.departureWindow).toBe("default_untouched");
-    expect(session.fieldProvenance.workModality).toBe("default_untouched");
-
-    // Undisplayed defaults remain untouched / unconfirmed
-    expect(session.fieldProvenance.sensitivities).toBeUndefined();
-    expect(session.fieldProvenance.indoorEmissions).toBeUndefined();
-    expect(session.fieldProvenance.outdoorHabit).toBeUndefined();
-
-    // Confirmed list remains empty and recommendation input excludes all defaults
-    expect(session.confirmedFields).toEqual([]);
     const profile = buildConfirmedRoutineProfileInput(session);
     expect(profile.household).toBeUndefined();
+    expect(profile.home).toBeUndefined();
     expect(profile.routine).toBeUndefined();
+    expect(profile.skippedSteps).toEqual([]);
   });
 
-  it("preserves partially modified fields as user_modified across household/routine, labels partial state truthfully, and excludes untouched defaults", () => {
-    render(<OnboardingHouseholdPage />);
-    fireEvent.click(screen.getByRole("button", { name: /Increase adults count/i }));
+  it("tracks individual household member creation and skips household cleanly without inventing counts", () => {
+    const { unmount } = renderWithRedux(<OnboardingHouseholdPage />);
+    fireEvent.click(screen.getByRole("button", { name: /\+ Add Adult/i }));
+    fireEvent.click(screen.getByRole("button", { name: /\+ Add Child/i }));
 
-    render(<OnboardingRoutinePage />);
-    fireEvent.click(screen.getByRole("radio", { name: /Cycling/i }));
-
-    render(<OnboardingReviewPage />);
-    expect(
-      screen.getAllByText(/Partially edited · Only edited items active/i)
-    ).toHaveLength(2);
-    expect(screen.getByText(/Edited: 3 adults/i)).toBeInTheDocument();
-    expect(screen.getByText(/Edited: Cycling/i)).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /Confirm displayed summary details/i })
+    const modifiedProfile = buildConfirmedRoutineProfileInput(
+      readOnboardingSession()
     );
+    expect(modifiedProfile.household?.adultsCount).toBe(1);
+    expect(modifiedProfile.household?.childrenCount).toBe(1);
 
-    // Partial confirmation must list ONLY the edited fields — never imply whole summary was confirmed
-    expect(
-      screen.getByRole("button", {
-        name: /Confirmed: adultsCount, commuteMode · Untouched defaults remain excluded/i,
-      })
-    ).toBeInTheDocument();
-
-    const session = readOnboardingSession();
-    expect(session.fieldProvenance.adultsCount).toBe("user_modified");
-    expect(session.fieldProvenance.commuteMode).toBe("user_modified");
-    expect(session.fieldProvenance.childrenCount).toBe("default_untouched");
-    expect(session.fieldProvenance.sensitivities).toBeUndefined();
-    expect(session.fieldProvenance.workModality).toBe("default_untouched");
-
-    const profile = buildConfirmedRoutineProfileInput(session);
-    expect(profile.household).toEqual({ adultsCount: 3 });
-    expect(profile.routine).toEqual({ commuteMode: "Cycling" });
-  });
-
-  it("keeps previously skipped household step skipped even after clicking Confirm displayed summary details on Review", () => {
-    render(<OnboardingHouseholdPage />);
     const skipLink = screen.getByRole("link", { name: /Skip for now/i });
     const stopNav = (event: MouseEvent) => event.preventDefault();
     skipLink.addEventListener("click", stopNav);
     fireEvent.click(skipLink);
     skipLink.removeEventListener("click", stopNav);
+    unmount();
 
-    render(<OnboardingReviewPage />);
-    expect(screen.getByText(/Skipped during setup/i)).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /Confirm displayed summary details/i })
-    );
-
-    const session = readOnboardingSession();
-    expect(session.skippedSteps).toContain("household");
-    expect(session.fieldProvenance.childrenCount).toBe("skipped");
-    expect(session.fieldProvenance.sensitivities).toBe("skipped");
-
-    const profile = buildConfirmedRoutineProfileInput(session);
-    expect(profile.household).toBeUndefined();
-    expect(profile.skippedSteps).toContain("household");
+    const skippedSession = readOnboardingSession();
+    expect(skippedSession.skippedSteps).toContain("household");
+    expect(
+      buildConfirmedRoutineProfileInput(skippedSession).household
+    ).toBeUndefined();
   });
 
-  it("sends zero untouched defaults to the recommendation API even after Review confirmation", async () => {
+  it("tracks partial Home edits and skips home cleanly when Skip for now is clicked", () => {
+    const { unmount } = renderWithRedux(<OnboardingHomePage />);
+    fireEvent.click(
+      screen.getByRole("radio", { name: /Independent House/i })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Incense \/ Dhoop/i }));
+
+    const partialHome = buildConfirmedRoutineProfileInput(
+      readOnboardingSession()
+    );
+    expect(partialHome.home).toEqual({
+      homeType: "Independent House",
+      indoorEmissions: ["Incense / Dhoop"],
+    });
+    expect(partialHome.home?.ventilationPreference).toBeUndefined();
+
+    const skipLink = screen.getByRole("link", { name: /Skip for now/i });
+    const stopNav = (event: MouseEvent) => event.preventDefault();
+    skipLink.addEventListener("click", stopNav);
+    fireEvent.click(skipLink);
+    skipLink.removeEventListener("click", stopNav);
+    unmount();
+
+    expect(readOnboardingSession().skippedSteps).toContain("home");
+    expect(
+      buildConfirmedRoutineProfileInput(readOnboardingSession()).home
+    ).toBeUndefined();
+  });
+
+  it("tracks partial Routine edits and sends zero untouched defaults to the recommendation API", async () => {
     writeOnboardingLocationContext({
       location: {
         source: "MANUAL",
@@ -151,13 +121,11 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
       origin: "manual_city_reference",
       airQuality: null,
     });
-    // Explicitly modify only commuteMode; leave household/home/asthma untouched
-    writeOnboardingDraftPatch({ commuteMode: "Walking" });
 
-    render(<OnboardingReviewPage />);
-    fireEvent.click(
-      screen.getByRole("button", { name: /Confirm displayed summary details/i })
-    );
+    const { unmount } = renderWithRedux(<OnboardingRoutinePage />);
+    fireEvent.click(screen.getByRole("button", { name: /^Office Worker/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Cycling/i }));
+    unmount();
 
     const capturedPayloads: unknown[] = [];
     const fetchPlanFn = jest.fn(async (req) => {
@@ -181,7 +149,7 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
           profileCompleteness: {
             status: "partial" as const,
             confirmedDomains: ["location" as const, "routine" as const],
-            missingDomains: ["household" as const],
+            missingDomains: ["household" as const, "home" as const],
             skippedSteps: [],
           },
           dailyPlan: {
@@ -194,7 +162,7 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
       };
     });
 
-    render(<DailyPlanView routineOptions={{ fetchPlanFn }} />);
+    renderWithRedux(<DailyPlanView routineOptions={{ fetchPlanFn }} />);
 
     await waitFor(() => {
       expect(fetchPlanFn).toHaveBeenCalledTimes(1);
@@ -203,120 +171,55 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
     const sentRequest = capturedPayloads[0] as {
       profile?: {
         household?: unknown;
+        home?: unknown;
         routine?: Record<string, unknown>;
       };
     };
     expect(sentRequest.profile?.household).toBeUndefined();
-    expect(sentRequest.profile?.routine).toEqual({ commuteMode: "Walking" });
+    expect(sentRequest.profile?.home).toBeUndefined();
+    expect(sentRequest.profile?.routine?.commuteMode).toBe("Cycling");
+    expect(sentRequest.profile?.routine?.departureWindow).toBeUndefined();
   });
 
-  it("supports confirmReviewedFields preserving user_modified/existing user_confirmed and never calling browser storage", () => {
-    const localGet = jest.spyOn(Storage.prototype, "getItem");
-    const localSet = jest.spyOn(Storage.prototype, "setItem");
-
-    try {
-      writeOnboardingDraftPatch({
-        adultsCount: 3,
-        commuteMode: "Metro / Rail",
-      });
-      skipOnboardingStep("home");
-      confirmReviewedFields([
-        "adultsCount",
-        "childrenCount",
-        "commuteMode",
-      ]);
-
-      const session = readOnboardingSession();
-      expect(session.fieldProvenance.adultsCount).toBe("user_modified");
-      expect(session.fieldProvenance.commuteMode).toBe("user_modified");
-      expect(session.fieldProvenance.childrenCount).toBe("default_untouched");
-
-      const profile = buildConfirmedRoutineProfileInput(session);
-      expect(profile.household).toEqual({ adultsCount: 3 });
-      expect(profile.routine).toEqual({ commuteMode: "Metro / Rail" });
-
-      writeOnboardingVisualLocation({ city: "Jaipur", state: "Rajasthan" });
-      writeOnboardingVisualLocation({ city: "Jaipur", state: "Rajasthan" });
-      writeOnboardingVisualLocation(null);
-      expect(readOnboardingSession().draft.visualLocation).toBeNull();
-
-      expect(localGet).not.toHaveBeenCalled();
-      expect(localSet).not.toHaveBeenCalled();
-    } finally {
-      localGet.mockRestore();
-      localSet.mockRestore();
-    }
-  });
-
-  it("updates Screen 7 completion primary CTA to /daily-plan while keeping outdoor AQI inspection as secondary CTA", () => {
-    render(<OnboardingCompletionPage />);
-
-    expect(
-      screen.getByRole("link", { name: /View My Daily Action Plan/i })
-    ).toHaveAttribute("href", "/daily-plan");
-    expect(
-      screen.getByRole("link", { name: /Inspect Live Outdoor AQI/i })
-    ).toHaveAttribute("href", "/onboarding/location");
-  });
-
-  it("includes sensitivities when it is the only modified household field", () => {
-    writeOnboardingDraftPatch({
-      sensitivities: ["Pregnancy Care"],
-    });
-
-    render(<OnboardingReviewPage />);
-
-    expect(
-      screen.getByText(/Partially edited · Only edited items active/i)
-    ).toBeInTheDocument();
-
-    expect(
-      screen.getByText(/Edited: Sensitivities: Pregnancy Care/i)
-    ).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /Confirm displayed summary details/i,
+  it("supports confirmReviewedFields without promoting unedited defaults and keeps visual store clean", () => {
+    appStore.dispatch(
+      householdSlice.actions.addHouseholdMemberTop({
+        ageGroup: "adult",
+        id: "m-1",
       })
     );
-
-    const session = readOnboardingSession();
-    expect(session.fieldProvenance.sensitivities).toBe("user_modified");
-
-    const profile = buildConfirmedRoutineProfileInput(session);
-    expect(profile.household).toEqual({
-      sensitivities: ["Pregnancy Care"],
-    });
-  });
-
-  it("includes outdoorHabit when it is the only modified routine field", () => {
-    writeOnboardingDraftPatch({
-      outdoorHabit: "Errands on Foot",
-    });
-
-    render(<OnboardingReviewPage />);
-
-    expect(
-      screen.getByText(/Partially edited · Only edited items active/i)
-    ).toBeInTheDocument();
-
-    expect(
-      screen.getByText(/Edited: Errands on Foot/i)
-    ).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /Confirm displayed summary details/i,
+    appStore.dispatch(
+      householdSlice.actions.addHouseholdMemberTop({
+        ageGroup: "adult",
+        id: "m-2",
       })
     );
+    appStore.dispatch(
+      lifestyleSlice.actions.toggleLifestyleCategory({
+        category: "Office Worker",
+        availableMemberIds: ["m-1", "m-2"],
+      })
+    );
+    writeOnboardingDraftPatch({
+      commuteMode: "Metro / Rail",
+    });
+    skipOnboardingStep("home");
+    confirmReviewedFields(["adultsCount", "childrenCount", "commuteMode"]);
 
     const session = readOnboardingSession();
-    expect(session.fieldProvenance.outdoorHabit).toBe("user_modified");
+    expect(session.fieldProvenance.commuteMode).toBe("user_modified");
+    expect(session.fieldProvenance.sensitivities).toBeUndefined();
 
     const profile = buildConfirmedRoutineProfileInput(session);
-    expect(profile.routine).toEqual({
-      outdoorHabit: "Errands on Foot",
-    });
+    expect(profile.household?.adultsCount).toBe(2);
+    expect(profile.household?.childrenCount).toBe(0);
+    expect(profile.household?.sensitivities).toBeUndefined();
+    expect(profile.routine?.commuteMode).toBe("Metro / Rail");
+
+    writeOnboardingVisualLocation({ city: "Jaipur", state: "Rajasthan" });
+    writeOnboardingVisualLocation({ city: "Jaipur", state: "Rajasthan" });
+    writeOnboardingVisualLocation(null);
+    expect(readOnboardingSession().draft.visualLocation).toBeNull();
   });
 
   it("FUNC-02: retains manual and GPS location, cached AQI state, confirmation banner, and Continue/Next link across unmount/remount and safely handles switching/failure", async () => {
@@ -361,7 +264,7 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
       source: "CPCB (data.gov.in)" as const,
     };
 
-    const { unmount } = render(
+    const { unmount } = renderWithRedux(
       <LocationOnboardingView
         syncSession
         locationOptions={{
@@ -404,19 +307,24 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
       />
     );
 
-    fireEvent.change(screen.getByRole("combobox", { name: /Search Indian city/i }), {
-      target: { value: "Jaipur" },
-    });
+    fireEvent.change(
+      screen.getByRole("combobox", { name: /Search Indian city/i }),
+      { target: { value: "Jaipur" } }
+    );
     await waitFor(() =>
       expect(screen.getByRole("option", { name: /Jaipur/i })).toBeInTheDocument()
     );
     fireEvent.click(screen.getByRole("option", { name: /Jaipur/i }));
     await waitFor(() => expect(screen.getByText("118")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: /^Continue$/i }));
-    expect(screen.getByRole("link", { name: /Next: Household Profile/i })).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /Next: Household Profile/i })
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /Next: Household Profile/i })
+    ).toHaveAttribute("href", ROUTES.ONBOARDING_HOUSEHOLD);
     unmount();
 
-    // Remount after Back navigation: cached AQI stays visible immediately while refreshing
     let resolveBackFetch!: (v: { ok: true; data: typeof sampleAqi }) => void;
     const backFetch = jest.fn(
       () =>
@@ -425,7 +333,7 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
         })
     );
 
-    const { unmount: unmountBack } = render(
+    const { unmount: unmountBack } = renderWithRedux(
       <LocationOnboardingView
         syncSession
         locationOptions={{
@@ -467,10 +375,10 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
     resolveBackFetch({ ok: true, data: sampleAqi });
     await waitFor(() => expect(screen.getByText("118")).toBeInTheDocument());
 
-    // Failed city switch preserves prior valid Jaipur selection cleanly
-    fireEvent.change(screen.getByRole("combobox", { name: /Search Indian city/i }), {
-      target: { value: "Delhi" },
-    });
+    fireEvent.change(
+      screen.getByRole("combobox", { name: /Search Indian city/i }),
+      { target: { value: "Delhi" } }
+    );
     await waitFor(() =>
       expect(screen.getByRole("option", { name: /Delhi/i })).toBeInTheDocument()
     );
@@ -483,7 +391,6 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
     );
     unmountBack();
 
-    // Switching to another valid city invalidates old AQI & confirmation cleanly
     writeOnboardingLocationContext({
       location: manualDelhi,
       origin: "manual_city_reference",
@@ -491,9 +398,8 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
     expect(readOnboardingSession().latestAirQuality).toBeNull();
     expect(readOnboardingSession().locationConfirmed).toBe(false);
 
-    // GPS flow without city also survives Back remount cleanly
     resetOnboardingDraft();
-    const { unmount: unmountGps } = render(
+    const { unmount: unmountGps } = renderWithRedux(
       <LocationOnboardingView
         syncSession
         locationOptions={{
@@ -523,14 +429,16 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Use Current GPS Location/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Use Current GPS Location/i })
+    );
     await waitFor(() =>
       expect(screen.getByText(/STALE READING/i)).toBeInTheDocument()
     );
     fireEvent.click(screen.getByRole("button", { name: /^Continue$/i }));
     unmountGps();
 
-    render(
+    renderWithRedux(
       <LocationOnboardingView
         syncSession
         locationOptions={{}}
@@ -557,211 +465,36 @@ describe("P1-C Final Provenance Correction: Untouched Defaults Never Become Conf
     );
   });
 
-  it("FUNC-03 & FUNC-05: distinguishes untouched/partial/full/skipped Home Review states and activates confirmed Home preferences cleanly", () => {
-    // 0. Untouched Home defaults on Review
-    const { unmount: unmountUntouched } = render(<OnboardingReviewPage />);
+  it("FUNC-03 & UX-01: distinguishes untouched/partial/skipped ReviewView provenance without internal tokens", () => {
+    const { unmount: unmountUntouched } = renderWithRedux(
+      <OnboardingReviewView />
+    );
     expect(
-      screen.getAllByText(/Default example · Excluded unless edited/i).length
-    ).toBeGreaterThanOrEqual(3);
-    expect(
-      screen.getByText(/Apartment \/ High-Rise · Windows usually open · No purifier/i)
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
+      screen.getAllByText(/Optional details not customized yet/i).length
+    ).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/\b(P1|P2|P3|P1-C|provenance)\b/i)).not.toBeInTheDocument();
     unmountUntouched();
 
-    // 1. GPS without city metadata -> Review shows GPS active label (not Indian City Fallback)
-    writeOnboardingLocationContext({
-      location: {
-        source: "GPS",
-        granularity: "PRECISE",
-        latitude: 28.6139,
-        longitude: 77.209,
-        accuracyMeters: 25,
-      },
-      origin: "gps",
-      airQuality: null,
-      confirmed: true,
-    });
-    // Single Home edit: purifierStatus
     writeOnboardingDraftPatch({
-      purifierStatus: "Yes, active",
-      hasAirPurifier: true,
+      ventilationPreference: "Sealed during smog",
+      indoorEmissions: [],
     });
-
-    const { unmount: unmountPartial } = render(<OnboardingReviewPage />);
+    const { unmount: unmountEmissions } = renderWithRedux(
+      <OnboardingReviewView />
+    );
+    expect(screen.getByText(/Sealed during smog/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/Precise GPS coordinates \(active\)/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Partially edited · Only edited items active/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Edited: Purifier: Yes, active · Untouched defaults excluded from daily plan/i)
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
-    unmountPartial();
-
-    // Verify daily-routine payload includes ONLY modified Home fields while untouched indoorEmissions stays excluded
-    const partialSession = readOnboardingSession();
-    expect(partialSession.fieldProvenance.indoorEmissions).toBeUndefined();
-    expect(buildConfirmedRoutineProfileInput(partialSession)).toEqual({
-      home: {
-        purifierStatus: "Yes, active",
-        hasAirPurifier: true,
-      },
-      skippedSteps: [],
-      fieldProvenance: {
-        purifierStatus: "user_modified",
-        hasAirPurifier: "user_modified",
-      },
-    });
-
-    // 2. Emissions-only cleared edit ("None selected")
-    resetOnboardingDraft();
-    writeOnboardingDraftPatch({ indoorEmissions: [] });
-    const { unmount: unmountEmissions } = render(<OnboardingReviewPage />);
-    expect(
-      screen.getByText(/Edited: Emissions: None selected · Untouched defaults excluded from daily plan/i)
+      screen.getByText(/Emissions: None selected/i)
     ).toBeInTheDocument();
     expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
     unmountEmissions();
 
-    // 3. Full 4/4 Home + 4/4 Household (cleared sensitivities) + 4/4 Routine + GPS with city
-    resetOnboardingDraft();
-    writeOnboardingLocationContext({
-      location: {
-        source: "GPS",
-        granularity: "PRECISE",
-        latitude: 28.6139,
-        longitude: 77.209,
-        accuracyMeters: 20,
-        city: "New Delhi",
-        state: "Delhi",
-      },
-      origin: "gps",
-    });
-    writeOnboardingDraftPatch({
-      childrenCount: 2,
-      seniorsCount: 1,
-      adultsCount: 2,
-      sensitivities: [],
-      homeType: "Independent House",
-      ventilationPreference: "Sealed during smog",
-      purifierStatus: "Yes, active",
-      hasAirPurifier: true,
-      indoorEmissions: ["Incense / Dhoop"],
-      commuteMode: "Walking",
-      departureWindow: "Before 8:00 AM",
-      workModality: "Remote / Home",
-      outdoorHabit: "Mostly Indoors",
-    });
-
-    const { unmount: unmountFull } = render(<OnboardingReviewPage />);
-    expect(screen.getAllByText(/New Delhi, Delhi/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Edited by you · Active in daily plan/i)).toHaveLength(3);
-    expect(screen.getByText(/Sensitivities: None selected/i)).toBeInTheDocument();
-    expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /Confirm displayed summary details/i })
-    );
-    expect(
-      screen.getByRole("button", { name: /All displayed preferences confirmed/i })
-    ).toBeInTheDocument();
-
-    const fullProfile = buildConfirmedRoutineProfileInput(readOnboardingSession());
-    expect(fullProfile.household).toEqual({
-      childrenCount: 2,
-      seniorsCount: 1,
-      adultsCount: 2,
-      sensitivities: [],
-    });
-    expect(fullProfile.home).toEqual({
-      homeType: "Independent House",
-      ventilationPreference: "Sealed during smog",
-      purifierStatus: "Yes, active",
-      hasAirPurifier: true,
-      indoorEmissions: ["Incense / Dhoop"],
-    });
-    expect(fullProfile.routine).toEqual({
-      commuteMode: "Walking",
-      departureWindow: "Before 8:00 AM",
-      workModality: "Remote / Home",
-      outdoorHabit: "Mostly Indoors",
-    });
-    unmountFull();
-
-    // 4. Skipped home & routine steps on Review + store edge helpers
     skipOnboardingStep("home");
     skipOnboardingStep("routine");
-    const { unmount: unmountSkipped } = render(<OnboardingReviewPage />);
-    expect(screen.getAllByText(/Skipped · Excluded from daily plan/i)).toHaveLength(2);
-    expect(screen.queryByText(/\b(P1|P2|P3|P1-C)\b/i)).not.toBeInTheDocument();
-    unmountSkipped();
-    confirmReviewedFields(["commuteMode"]);
-    writeOnboardingVisualLocation({ city: "Jaipur" });
-    writeOnboardingVisualLocation({ city: "Mumbai", state: "Maharashtra", country: "India" });
-    writeOnboardingLocationContext({ location: null, origin: null });
-    expect(readOnboardingSession().selectedLocation).toBeNull();
-  });
-
-  it("UX-01: always displays current selected values including untouched defaults while keeping edited, confirmed, untouched, and skipped provenance separate", () => {
-    // 1. Completely untouched defaults must display all 4 fields per section (including sensitivities, indoorEmissions, outdoorHabit)
-    const { unmount: unmountUntouched } = render(<OnboardingReviewPage />);
-    expect(
-      screen.getByText(/Sensitivities: Asthma \/ Sensitive Airways/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Emissions: Gas \/ Open Flame Cooking/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Private Car \/ Cab · 8:00 – 10:00 AM · Hybrid · Morning \/ Evening Exercise/i
-      )
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/\b(P1|P2|P3|P1-C|provenance)\b/i)).not.toBeInTheDocument();
-    unmountUntouched();
-
-    // 2. Partial edit on Routine (commuteMode -> Cycling) retains untouched Morning / Evening Exercise visible as an inactive default
-    writeOnboardingDraftPatch({ commuteMode: "Cycling" });
-    const { unmount: unmountPartial } = render(<OnboardingReviewPage />);
-    expect(
-      screen.getByText(/Edited: Cycling · Untouched defaults excluded from daily plan/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Untouched defaults \(not active\): 8:00 – 10:00 AM · Hybrid · Morning \/ Evening Exercise/i
-      )
-    ).toBeInTheDocument();
-
-    // Confirming Review marks confirmed section truthfully while untouched defaults stay excluded and unconfirmed
-    fireEvent.click(
-      screen.getByRole("button", { name: /Confirm displayed summary details/i })
+    const { unmount: unmountSkipped } = renderWithRedux(
+      <OnboardingReviewView />
     );
-    expect(
-      screen.getByText(/Partially edited · Only edited items active · Review confirmed/i)
-    ).toBeInTheDocument();
-    expect(readOnboardingSession().confirmedFields).toEqual(["commuteMode"]);
-    expect(readOnboardingSession().fieldProvenance.outdoorHabit).toBeUndefined();
-    expect(
-      buildConfirmedRoutineProfileInput(readOnboardingSession()).routine
-    ).toEqual({ commuteMode: "Cycling" });
-    unmountPartial();
-
-    // 3. Modifying outdoorHabit -> Errands on Foot replaces Morning / Evening Exercise on Review
-    resetOnboardingDraft();
-    writeOnboardingDraftPatch({ outdoorHabit: "Errands on Foot" });
-    const { unmount: unmountHabit } = render(<OnboardingReviewPage />);
-    expect(
-      screen.getByText(/Edited: Errands on Foot · Untouched defaults excluded from daily plan/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Untouched defaults \(not active\): Private Car \/ Cab · 8:00 – 10:00 AM · Hybrid/i
-      )
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Morning \/ Evening Exercise/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/\b(P1|P2|P3|P1-C|provenance)\b/i)).not.toBeInTheDocument();
-    unmountHabit();
+    expect(screen.getAllByText(/Skipped/i).length).toBeGreaterThanOrEqual(2);
+    unmountSkipped();
   });
 });

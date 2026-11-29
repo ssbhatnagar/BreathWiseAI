@@ -116,16 +116,20 @@ const SAFE_GEMINI_MODEL_PATTERN = /^[a-zA-Z0-9._-]{1,64}$/;
 
 /**
  * Reads the server-only Gemini API key cleanly without throwing or exposing env values.
+ * Prefers GEMINI_API_KEY and falls back to GEMINI_KEY when explicitly configured.
  */
 export function getGeminiApiKey(
   envSource: Record<string, string | undefined> = process.env
 ): string | null {
-  const raw = envSource.GEMINI_API_KEY;
-  if (typeof raw !== "string") {
-    return null;
+  for (const raw of [envSource.GEMINI_API_KEY, envSource.GEMINI_KEY]) {
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (trimmed.length > 0) {
+        return trimmed;
+      }
+    }
   }
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  return null;
 }
 
 /**

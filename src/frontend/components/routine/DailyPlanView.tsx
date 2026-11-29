@@ -16,7 +16,9 @@ import type { DailyRoutinePlanResponse } from "@/shared/types/routine";
 import { ContextualRecommendations } from "./ContextualRecommendations";
 import { DailyPlanTimeline } from "./DailyPlanTimeline";
 import { IndoorGuidanceSection } from "./IndoorGuidanceSection";
+import { P1RoutineGuidanceSection } from "./P1RoutineGuidanceSection";
 import { SustainabilitySection } from "./SustainabilitySection";
+import { UnifiedActionPlanSection } from "./UnifiedActionPlanSection";
 import styles from "./DailyPlanView.module.css";
 
 export interface DailyPlanViewProps {
@@ -131,7 +133,8 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
                   Complete Household Profile →
                 </Link>
               ) : null}
-              {data.indoorGuidance?.homeContextStatus === "not_provided" ? (
+              {data.profileCompleteness.missingDomains.includes("home") ||
+              data.indoorGuidance?.homeContextStatus === "not_provided" ? (
                 <Link href="/onboarding/home" className={styles.inlineLinkCta}>
                   Complete Home Profile →
                 </Link>
@@ -156,7 +159,7 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
   return (
     <AppShell
       badgeText={shellBadge}
-      footerText="BreatheWise AI · Deterministic Daily Plan · CPCB Telemetry Grounded"
+      footerText="BreatheWise AI · Daily Action Plan · CPCB Air-Quality Context"
       aside={sidebar}
     >
       <div
@@ -180,7 +183,7 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
           }
           subtitle={
             data?.locationContext.city
-              ? `${data.locationContext.city}${data.locationContext.state ? `, ${data.locationContext.state}` : ""} · Deterministic air-quality plan`
+              ? `${data.locationContext.city}${data.locationContext.state ? `, ${data.locationContext.state}` : ""} · Verified local air-quality routine plan`
               : "Evaluating CPCB station status and confirmed preferences."
           }
         />
@@ -276,6 +279,18 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
 
         {data ? (
           <>
+            {data.unifiedPlan ? (
+              <UnifiedActionPlanSection
+                unifiedPlan={data.unifiedPlan}
+                aiEnhancement={data.aiEnhancement}
+              />
+            ) : null}
+            {data.p1Guidance ? (
+              <P1RoutineGuidanceSection
+                guidance={data.p1Guidance}
+                aiEnhancement={data.aiEnhancement}
+              />
+            ) : null}
             <DailyPlanTimeline
               slots={data.dailyPlan.slots}
               aiEnhancement={data.aiEnhancement}

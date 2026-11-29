@@ -5,6 +5,10 @@ import { Badge } from "@/frontend/components/ui/Badge";
 import { Button } from "@/frontend/components/ui/Button";
 import { Card } from "@/frontend/components/ui/Card";
 import { Input } from "@/frontend/components/ui/Input";
+import {
+  setDailyActionStatus,
+  useOnboardingSession,
+} from "@/frontend/services/onboarding-context.client";
 import type { UiTone } from "@/shared/types/common";
 import type {
   DailyRoutineAiEnhancement,
@@ -49,10 +53,10 @@ export function SustainabilitySection({
   isRefreshing = false,
   onEstimateImpact,
 }: SustainabilitySectionProps) {
+  const session = useOnboardingSession();
   const isAiEnhanced = aiEnhancement?.mode === "ai_enhanced";
   const { impactEstimate } = sustainabilityGuidance;
 
-  const [plannedIds, setPlannedIds] = useState<Record<string, boolean>>({});
   const [distanceDraft, setDistanceDraft] = useState<string>(
     sustainabilityInput?.commuteDistanceKm !== undefined
       ? String(sustainabilityInput.commuteDistanceKm)
@@ -75,7 +79,10 @@ export function SustainabilitySection({
       impactEstimate.status === "calculated");
 
   function handleTogglePlanned(id: string) {
-    setPlannedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    const isCurrentlyPlanned =
+      session.dailyActionStatuses[id] === "planned" ||
+      session.dailyActionStatuses[id] === "completed";
+    setDailyActionStatus(id, isCurrentlyPlanned ? null : "planned");
   }
 
   function handleEstimateSubmit(event: FormEvent<HTMLFormElement>) {
@@ -156,7 +163,9 @@ export function SustainabilitySection({
             const aiNote = isAiEnhanced
               ? aiEnhancement?.sustainabilityCategoryNotes?.[item.category]
               : undefined;
-            const isPlanned = Boolean(plannedIds[item.id]);
+            const isPlanned =
+              session.dailyActionStatuses[item.id] === "planned" ||
+              session.dailyActionStatuses[item.id] === "completed";
 
             return (
               <Card
@@ -200,7 +209,7 @@ export function SustainabilitySection({
                     {isPlanned ? "Planned this session ✓" : "Plan for today"}
                   </button>
                   <span className={styles.actionRationale}>
-                    Session only · resets on reload
+                    Saved for this session across pages
                   </span>
                 </div>
               </Card>

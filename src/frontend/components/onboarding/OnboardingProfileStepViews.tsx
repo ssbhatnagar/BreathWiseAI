@@ -1,42 +1,68 @@
 "use client";
 
+import { useId } from "react";
 import Link from "next/link";
 import { AtmosphericBackdropHero } from "@/frontend/components/layout";
 import { ONBOARDING_SCREENS } from "@/frontend/constants/onboarding-flow";
 import {
-  skipOnboardingStep,
-  useOnboardingVisualDraft,
-  writeOnboardingDraftPatch,
-  type OnboardingUiDraft,
-  type PurifierStatusOption,
-} from "@/frontend/services/onboarding-context.client";
+  homeSlice,
+  householdSlice,
+  lifestyleSlice,
+  selectDerivedHouseholdSummary,
+  useAppDispatch,
+  useAppSelector,
+} from "@/frontend/store";
+import { ROUTES } from "@/shared/constants/app";
+import {
+  ACTIVITY_TIME_WINDOW_OPTIONS,
+  CLEANING_HABIT_OPTIONS,
+  CROSS_VENTILATION_OPTIONS,
+  INDOOR_EMISSION_OPTIONS,
+  MAX_CUSTOM_NOTE_LENGTH,
+  MAX_HOUSEHOLD_MEMBERS,
+  OUTDOOR_ACTIVITY_OPTIONS,
+  P1_MOBILITY_MODE_OPTIONS,
+  PRACTICAL_CONSTRAINT_OPTIONS,
+  RETURN_WINDOW_OPTIONS,
+  REVISED_LIFESTYLE_CATEGORY_OPTIONS,
+  SENSITIVITY_OPTIONS,
+  TRANSPORT_ACCESS_OPTIONS,
+  VEHICLE_FUEL_OPTIONS,
+  VEHICLE_OWNERSHIP_OPTIONS,
+  type CleaningHabitOption,
+  type CrossVentilationOption,
+  type HouseholdMemberAgeGroup,
+  type OutdoorActivityOption,
+  type P1MobilityModeOption,
+  type PracticalConstraintOption,
+  type RevisedLifestyleCategory,
+  type SensitivityOption,
+} from "@/shared/types/routine";
 import { OnboardingScreenLayout } from "./OnboardingScreenLayout";
 import styles from "./OnboardingViews.module.css";
 
-const SENSITIVITY_OPTIONS = [
-  "Asthma / Sensitive Airways",
-  "Cardiac Sensitivity",
-  "Seasonal Allergies",
-  "Pregnancy Care",
-  "Prefer not to say",
-] as const;
+const AGE_FIXED_LABELS: Record<HouseholdMemberAgeGroup, string> = {
+  adult: "Adult (18–59 yrs)",
+  child: "Child (< 12 yrs)",
+  senior: "Senior (60+ yrs)",
+};
 
 const HOME_TYPES = [
   {
     value: "Apartment / High-Rise",
-    hint: "Subject to vertical plume drafts & stack effects",
+    hint: "Vertical stack & balcony airflow",
   },
   {
     value: "Independent House",
-    hint: "Direct perimeter ground-level airflow",
+    hint: "Direct perimeter & ground airflow",
   },
   {
     value: "Other / Multi-level Studio",
-    hint: "Mixed natural cross-ventilation properties",
+    hint: "Mixed multi-level air exchange",
   },
   {
     value: "Balcony / Open Terrace",
-    hint: "Direct thermal air exchange & terrace draft",
+    hint: "Open terrace exposure",
   },
 ] as const;
 
@@ -45,18 +71,7 @@ const VENTILATION_OPTIONS = [
   "Sealed during smog",
 ] as const;
 
-const PURIFIER_OPTIONS: readonly PurifierStatusOption[] = [
-  "Yes, active",
-  "Planning to buy",
-  "No purifier",
-] as const;
-
-const INDOOR_EMISSION_OPTIONS = [
-  "Gas / Open Flame Cooking",
-  "Incense / Dhoop",
-  "Nearby Traffic / Smoke",
-  "None of these",
-] as const;
+const HOME_ROOM_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
 
 const COMMUTE_MODES = [
   "Walking",
@@ -67,194 +82,290 @@ const COMMUTE_MODES = [
   "Private Car / Cab",
 ] as const;
 
+const EXTRA_COMMUTE_MODES: readonly P1MobilityModeOption[] = [
+  "Electric Vehicle",
+  "Carpool",
+  "Multiple Modes",
+] as const;
+
 const DEPARTURE_WINDOWS = [
   "Before 8:00 AM",
   "8:00 – 10:00 AM",
   "Flexible / Post 10:00 AM",
 ] as const;
 
-const WORK_MODALITIES = ["Office", "Hybrid", "Remote / Home"] as const;
+const LIFESTYLE_DESCRIPTIONS: Record<RevisedLifestyleCategory, string> = {
+  "Office Worker": "Regular workplace commute & peak-hour travel",
+  "Remote Worker": "Works from home with indoor air priority",
+  Student: "School/college schedule & flexible campus transit",
+  Homemaker: "Daytime indoor comfort, kitchen & local errands",
+  Retired: "Daytime home presence & low-strain timing",
+  "Outdoor Activities": "Exercise, walks, errands or outdoor sports",
+};
 
-const OUTDOOR_HABITS = [
-  "Morning / Evening Exercise",
-  "Errands on Foot",
-  "Mostly Indoors",
-] as const;
-
-function toggleStringItem(list: string[], item: string): string[] {
+function toggleTypedItem<T extends string>(list: readonly T[], item: T): T[] {
   return list.includes(item)
     ? list.filter((entry) => entry !== item)
     : [...list, item];
 }
 
-function updateCounter(
-  draft: OnboardingUiDraft,
-  field: "childrenCount" | "seniorsCount" | "adultsCount",
-  delta: number
-) {
-  const next = Math.max(0, Math.min(12, draft[field] + delta));
-  writeOnboardingDraftPatch({ [field]: next });
+function toggleExclusiveStringItem(
+  list: string[],
+  item: string,
+  exclusiveOption: string
+): string[] {
+  if (item === exclusiveOption) {
+    return list.includes(exclusiveOption) ? [] : [exclusiveOption];
+  }
+  const withoutExclusive = list.filter((entry) => entry !== exclusiveOption);
+  return withoutExclusive.includes(item)
+    ? withoutExclusive.filter((entry) => entry !== item)
+    : [...withoutExclusive, item];
 }
 
 /**
- * Screen 3 — Stitch Household Health Profile UI controls (presentation-only draft state).
+ * Screen 2 — Compact Individual Household Profiles (Add Adult / Child / Senior at top;
+ * no Age Group switcher inside card; derived counts replace redundant totals & separate vulnerability sections).
  */
 export function OnboardingHouseholdView() {
-  const draft = useOnboardingVisualDraft();
+  const dispatch = useAppDispatch();
+  const visualLocation = useAppSelector((s) => s.location.visualLocation);
+  const household = useAppSelector((s) => s.household);
+  const derived = useAppSelector(selectDerivedHouseholdSummary);
   const screen = ONBOARDING_SCREENS["screen-3-household"];
-  const totalMembers =
-    draft.childrenCount + draft.seniorsCount + draft.adultsCount;
+
+  const atMemberLimit = household.members.length >= MAX_HOUSEHOLD_MEMBERS;
+
+  function handleAddMember(ageGroup: HouseholdMemberAgeGroup) {
+    if (household.members.length >= MAX_HOUSEHOLD_MEMBERS) {
+      return;
+    }
+    dispatch(
+      householdSlice.actions.addHouseholdMemberTop({
+        ageGroup,
+        id: `member-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      })
+    );
+  }
 
   return (
     <OnboardingScreenLayout
       screen={screen}
-      eyebrow="Step 2 of 5 · Vulnerability & Household"
-      title="Who are you protecting?"
-      subtitle="Tailoring onboarding context to household age groups and respiratory sensitivities."
+      eyebrow="Step 2 of 4 · Individual Household Profiles"
+      title="Who is in your household?"
+      subtitle="Add each person individually so recommendations account for real sensitivities without duplicate questions."
       heroSlot={
         <AtmosphericBackdropHero
           stage={screen.stage}
-          location={draft.visualLocation}
+          location={visualLocation}
           size="compact"
-          eyebrow="Visual Metaphor"
-          title="Family Protection Context"
-          subtitle="Same landmark persists cleanly across every step."
+          eyebrow="Household Care"
+          title="Individual Member Profiles"
+          subtitle="Counts are calculated automatically from the people you add."
         />
       }
     >
       <div className={styles.stack}>
         <div className={styles.card}>
           <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>Household Residents</h2>
+            <h2 className={styles.sectionTitle}>Household Members</h2>
             <span
               className={styles.pillAccent}
               data-testid="household-total-badge"
             >
-              {totalMembers} MEMBERS SELECTED
+              {derived.totalMembers}{" "}
+              {derived.totalMembers === 1 ? "MEMBER" : "MEMBERS"}
             </span>
           </div>
 
-          <div className={styles.itemCard}>
-            <div className={styles.itemCopy}>
-              <span className={styles.itemTitle}>
-                Children &amp; Infants (&lt; 12 yrs)
-              </span>
-              <span className={styles.subBadge}>High Respiratory Volume</span>
-            </div>
-            <div className={styles.stepper}>
-              <button
-                type="button"
-                aria-label="Decrease children count"
-                className={styles.stepperBtn}
-                onClick={() => updateCounter(draft, "childrenCount", -1)}
-              >
-                −
-              </button>
-              <span className={styles.stepperValue}>{draft.childrenCount}</span>
-              <button
-                type="button"
-                aria-label="Increase children count"
-                className={`${styles.stepperBtn} ${styles.stepperBtnPrimary}`}
-                onClick={() => updateCounter(draft, "childrenCount", 1)}
-              >
-                +
-              </button>
-            </div>
-          </div>
-
-          <div className={styles.itemCard}>
-            <div className={styles.itemCopy}>
-              <span className={styles.itemTitle}>
-                Seniors &amp; Elders (60+ yrs)
-              </span>
-              <span className={styles.subBadge}>Cardio-Vascular Sensitive</span>
-            </div>
-            <div className={styles.stepper}>
-              <button
-                type="button"
-                aria-label="Decrease seniors count"
-                className={styles.stepperBtn}
-                onClick={() => updateCounter(draft, "seniorsCount", -1)}
-              >
-                −
-              </button>
-              <span className={styles.stepperValue}>{draft.seniorsCount}</span>
-              <button
-                type="button"
-                aria-label="Increase seniors count"
-                className={`${styles.stepperBtn} ${styles.stepperBtnPrimary}`}
-                onClick={() => updateCounter(draft, "seniorsCount", 1)}
-              >
-                +
-              </button>
-            </div>
-          </div>
-
-          <div className={styles.itemCard}>
-            <div className={styles.itemCopy}>
-              <span className={styles.itemTitle}>
-                Adults &amp; Commuters (18–59 yrs)
-              </span>
-              <span className={styles.subBadge}>Daily Transit Exposure</span>
-            </div>
-            <div className={styles.stepper}>
-              <button
-                type="button"
-                aria-label="Decrease adults count"
-                className={styles.stepperBtn}
-                onClick={() => updateCounter(draft, "adultsCount", -1)}
-              >
-                −
-              </button>
-              <span className={styles.stepperValue}>{draft.adultsCount}</span>
-              <button
-                type="button"
-                aria-label="Increase adults count"
-                className={`${styles.stepperBtn} ${styles.stepperBtnPrimary}`}
-                onClick={() => updateCounter(draft, "adultsCount", 1)}
-              >
-                +
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className={styles.card}>
-          <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>Clinical Vulnerabilities</h2>
-            <span className={styles.sectionEyebrow}>Optional Chips</span>
-          </div>
           <div className={styles.chipGroup}>
-            {SENSITIVITY_OPTIONS.map((item) => {
-              const active = draft.sensitivities.includes(item);
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={active}
-                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+            <button
+              type="button"
+              className={styles.toggleChip}
+              disabled={atMemberLimit}
+              onClick={() => handleAddMember("adult")}
+            >
+              + Add Adult
+            </button>
+            <button
+              type="button"
+              className={styles.toggleChip}
+              disabled={atMemberLimit}
+              onClick={() => handleAddMember("child")}
+            >
+              + Add Child
+            </button>
+            <button
+              type="button"
+              className={styles.toggleChip}
+              disabled={atMemberLimit}
+              onClick={() => handleAddMember("senior")}
+            >
+              + Add Senior
+            </button>
+          </div>
+          {atMemberLimit ? (
+            <p className={styles.sectionHint} role="status">
+              Maximum of {MAX_HOUSEHOLD_MEMBERS} individual household members reached.
+            </p>
+          ) : null}
+
+          {household.members.length === 0 ? (
+            <p className={styles.sectionHint}>
+              Use the buttons above to add adults, children, or seniors. The latest person added appears at the top.
+            </p>
+          ) : (
+            <div className={styles.stack}>
+              {household.members.map((member) => (
+                <div key={member.id} className={styles.memberCard}>
+                  <div className={styles.memberHeader}>
+                    <span className={styles.ageBadgeFixed}>
+                      {AGE_FIXED_LABELS[member.ageGroup]}
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.removeMemberBtn}
+                      onClick={() =>
+                        dispatch(householdSlice.actions.removeHouseholdMember(member.id))
+                      }
+                    >
+                      Remove
+                    </button>
+                  </div>
+
+                  <div className={styles.denseTwoCol}>
+                    <div className={styles.fieldGroup}>
+                      <label
+                        className={styles.fieldLabel}
+                        htmlFor={`member-name-${member.id}`}
+                      >
+                        Name or role
+                      </label>
+                      <input
+                        id={`member-name-${member.id}`}
+                        type="text"
+                        maxLength={50}
+                        className={styles.fieldInput}
+                        value={member.name}
+                        placeholder="e.g., Self, Aarav, Grandmother"
+                        onChange={(e) =>
+                          dispatch(
+                            householdSlice.actions.updateHouseholdMember({
+                              id: member.id,
+                              patch: { name: e.target.value },
+                            })
+                          )
+                        }
+                      />
+                    </div>
+
+                    <div className={styles.fieldGroup}>
+                      <label
+                        className={styles.fieldLabel}
+                        htmlFor={`member-note-${member.id}`}
+                      >
+                        Daily indoor/outdoor note (optional)
+                      </label>
+                      <input
+                        id={`member-note-${member.id}`}
+                        type="text"
+                        maxLength={120}
+                        className={styles.fieldInput}
+                        value={member.notes ?? ""}
+                        placeholder="e.g., Front bedroom near road, school bus"
+                        onChange={(e) =>
+                          dispatch(
+                            householdSlice.actions.updateHouseholdMember({
+                              id: member.id,
+                              patch: { notes: e.target.value },
+                            })
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className={styles.fieldGroup}>
+                    <span className={styles.fieldLabel}>
+                      Sensitivities for {member.name.trim() || "this member"}
+                    </span>
+                    <div className={styles.chipGroup}>
+                      {SENSITIVITY_OPTIONS.map((sens) => {
+                        const active = member.sensitivities.includes(sens);
+                        return (
+                          <button
+                            key={sens}
+                            type="button"
+                            aria-pressed={active}
+                            className={`${styles.toggleChip} ${
+                              active ? styles.toggleChipActive : ""
+                            }`}
+                            onClick={() =>
+                              dispatch(
+                                householdSlice.actions.updateHouseholdMember({
+                                  id: member.id,
+                                  patch: {
+                                    sensitivities: toggleExclusiveStringItem(
+                                      member.sensitivities,
+                                      sens,
+                                      "Prefer not to say"
+                                    ) as SensitivityOption[],
+                                  },
+                                })
+                              )
+                            }
+                          >
+                            {sens}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className={styles.fieldGroup}>
+            <span className={styles.fieldLabel}>
+              Pets or Indoor Allergens (Optional)
+            </span>
+            <div className={styles.chipGroup}>
+              {[
+                { label: "Pets / indoor allergens present", value: true },
+                { label: "No pets / major allergens", value: false },
+              ].map((choice) => {
+                const active = household.hasPetsOrAllergens === choice.value;
+                return (
+                  <button
+                    key={choice.label}
+                    type="button"
+                    aria-pressed={active}
+                    className={`${styles.toggleChip} ${
+                      active ? styles.toggleChipActive : ""
                     }`}
-                  onClick={() =>
-                    writeOnboardingDraftPatch({
-                      sensitivities: toggleStringItem(draft.sensitivities, item),
-                    })
-                  }
-                >
-                  {item}
-                </button>
-              );
-            })}
+                    onClick={() =>
+                      dispatch(
+                        householdSlice.actions.setHouseholdPets(choice.value)
+                      )
+                    }
+                  >
+                    {choice.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
         <div className={styles.ctaRow}>
-          <Link href="/onboarding/home" className={styles.primaryLinkCta}>
-            Continue to Home Environment →
+          <Link href={ROUTES.ONBOARDING_HOME} className={styles.primaryLinkCta}>
+            Continue to Home Context →
           </Link>
           <Link
-            href="/onboarding/home"
+            href={ROUTES.ONBOARDING_HOME}
             className={styles.secondaryLinkCta}
-            onClick={() => skipOnboardingStep("household")}
+            onClick={() => dispatch(householdSlice.actions.setHouseholdSkipped(true))}
           >
             Skip for now
           </Link>
@@ -265,34 +376,37 @@ export function OnboardingHouseholdView() {
 }
 
 /**
- * Screen 4 — Stitch Home & Indoor Protection UI controls (no P2 calculations or persistence).
+ * Screen 3 — Simplified Compact Home Context (strictly Cards A, B, C, and F only).
  */
 export function OnboardingHomeView() {
-  const draft = useOnboardingVisualDraft();
+  const dispatch = useAppDispatch();
+  const visualLocation = useAppSelector((s) => s.location.visualLocation);
+  const home = useAppSelector((s) => s.home);
   const screen = ONBOARDING_SCREENS["screen-4-home"];
 
   return (
     <OnboardingScreenLayout
       screen={screen}
-      eyebrow="Step 3 of 5 · Home Context"
-      title="Your Home & Indoor Environment"
-      subtitle="Select building architecture, window habits, and indoor equipment preferences."
+      eyebrow="Step 3 of 4 · Home Context"
+      title="Your Home Context"
+      subtitle="Focused indoor details that directly improve ventilation, cooking, dust, and protection guidance."
       heroSlot={
         <AtmosphericBackdropHero
           stage={screen.stage}
-          location={draft.visualLocation}
+          location={visualLocation}
           size="compact"
-          eyebrow="UI Preference Capture"
-          title="Home Context Preview"
-          subtitle="No indoor calculations or sensor feeds run in this slice."
+          eyebrow="Indoor Setting"
+          title="Home Layout & Airflow"
+          subtitle="Concise inputs only — no indoor AQI is claimed without a sensor."
         />
       }
     >
       <div className={styles.stack}>
+        {/* Card A: Home layout / rooms */}
         <div className={styles.card}>
           <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>A. Home Architecture</h2>
-            <span className={styles.sectionEyebrow}>Single Select</span>
+            <h2 className={styles.sectionTitle}>Home Layout &amp; Rooms</h2>
+            <span className={styles.sectionEyebrow}>Card A</span>
           </div>
           <div
             role="radiogroup"
@@ -300,17 +414,22 @@ export function OnboardingHomeView() {
             className={styles.optionGrid}
           >
             {HOME_TYPES.map((option) => {
-              const checked = draft.homeType === option.value;
+              const checked = home.homeType === option.value;
               return (
                 <button
                   key={option.value}
                   type="button"
                   role="radio"
                   aria-checked={checked}
-                  className={`${styles.optionButton} ${checked ? styles.optionButtonActive : ""
-                    }`}
+                  className={`${styles.optionButton} ${
+                    checked ? styles.optionButtonActive : ""
+                  }`}
                   onClick={() =>
-                    writeOnboardingDraftPatch({ homeType: option.value })
+                    dispatch(
+                      homeSlice.actions.patchHomeContext({
+                        homeType: option.value,
+                      })
+                    )
                   }
                 >
                   <span className={styles.itemTitle}>{option.value}</span>
@@ -319,90 +438,164 @@ export function OnboardingHomeView() {
               );
             })}
           </div>
-        </div>
 
-        <div className={styles.card}>
-          <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>B. Natural Ventilation</h2>
-            <span className={styles.sectionEyebrow}>Openings</span>
-          </div>
-          <div className={styles.chipGroup}>
-            {VENTILATION_OPTIONS.map((option) => {
-              const active = draft.ventilationPreference === option;
-              return (
-                <button
-                  key={option}
-                  type="button"
-                  aria-pressed={active}
-                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+          <div className={styles.fieldGroup}>
+            <span className={styles.fieldLabel}>Occupied Rooms</span>
+            <div className={styles.chipGroup}>
+              {HOME_ROOM_OPTIONS.map((count) => {
+                const active = home.roomsCount === count;
+                return (
+                  <button
+                    key={count}
+                    type="button"
+                    aria-pressed={active}
+                    className={`${styles.toggleChip} ${
+                      active ? styles.toggleChipActive : ""
                     }`}
-                  onClick={() =>
-                    writeOnboardingDraftPatch({ ventilationPreference: option })
-                  }
-                >
-                  {option}
-                </button>
-              );
-            })}
+                    onClick={() =>
+                      dispatch(
+                        homeSlice.actions.patchHomeContext({ roomsCount: count })
+                      )
+                    }
+                  >
+                    {count === 6
+                      ? "6+ rooms"
+                      : `${count} ${count === 1 ? "room" : "rooms"}`}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
+        {/* Card B: Windows, balcony and ventilation */}
         <div className={styles.card}>
           <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>C. Air Purifier Status</h2>
-            <span className={styles.pillAccent}>Single Select</span>
+            <h2 className={styles.sectionTitle}>
+              Windows, Balcony &amp; Ventilation
+            </h2>
+            <span className={styles.sectionEyebrow}>Card B</span>
           </div>
-          <div
-            role="radiogroup"
-            aria-label="Air Purifier Status"
-            className={styles.chipGroup}
-          >
-            {PURIFIER_OPTIONS.map((option) => {
-              const checked = draft.purifierStatus === option;
-              return (
-                <button
-                  key={option}
-                  type="button"
-                  role="radio"
-                  aria-checked={checked}
-                  className={`${styles.toggleChip} ${checked ? styles.toggleChipActive : ""
+
+          <div className={styles.denseTwoCol}>
+            <div className={styles.fieldGroup}>
+              <span className={styles.fieldLabel}>Window Habit</span>
+              <div className={styles.chipGroup}>
+                {VENTILATION_OPTIONS.map((option) => {
+                  const active = home.ventilationPreference === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={active}
+                      className={`${styles.toggleChip} ${
+                        active ? styles.toggleChipActive : ""
+                      }`}
+                      onClick={() =>
+                        dispatch(
+                          homeSlice.actions.patchHomeContext({
+                            ventilationPreference: option,
+                          })
+                        )
+                      }
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className={styles.fieldGroup}>
+              <span className={styles.fieldLabel}>Balcony / Terrace</span>
+              <div className={styles.chipGroup}>
+                {[
+                  { label: "Has balcony / terrace", value: true },
+                  { label: "No balcony / terrace", value: false },
+                ].map((choice) => {
+                  const active = home.hasBalconyOrTerrace === choice.value;
+                  return (
+                    <button
+                      key={choice.label}
+                      type="button"
+                      aria-pressed={active}
+                      className={`${styles.toggleChip} ${
+                        active ? styles.toggleChipActive : ""
+                      }`}
+                      onClick={() =>
+                        dispatch(
+                          homeSlice.actions.patchHomeContext({
+                            hasBalconyOrTerrace: choice.value,
+                          })
+                        )
+                      }
+                    >
+                      {choice.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className={styles.fieldGroup}>
+            <span className={styles.fieldLabel}>Cross-Ventilation Airflow</span>
+            <div className={styles.chipGroup}>
+              {CROSS_VENTILATION_OPTIONS.map((opt: CrossVentilationOption) => {
+                const active = home.crossVentilationSupport === opt;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    aria-pressed={active}
+                    className={`${styles.toggleChip} ${
+                      active ? styles.toggleChipActive : ""
                     }`}
-                  onClick={() =>
-                    writeOnboardingDraftPatch({
-                      purifierStatus: option,
-                      hasAirPurifier: option === "Yes, active",
-                    })
-                  }
-                >
-                  {option}
-                </button>
-              );
-            })}
+                    onClick={() =>
+                      dispatch(
+                        homeSlice.actions.patchHomeContext({
+                          crossVentilationSupport: opt,
+                        })
+                      )
+                    }
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
+        {/* Card C: Kitchen and indoor pollution sources */}
         <div className={styles.card}>
           <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>D. Indoor Emission Sources</h2>
-            <span className={styles.sectionEyebrow}>Select All That Apply</span>
+            <h2 className={styles.sectionTitle}>
+              Kitchen &amp; Indoor Pollution Sources
+            </h2>
+            <span className={styles.sectionEyebrow}>Card C</span>
           </div>
           <div className={styles.chipGroup}>
             {INDOOR_EMISSION_OPTIONS.map((source) => {
-              const active = draft.indoorEmissions.includes(source);
+              const active = home.indoorEmissions.includes(source);
               return (
                 <button
                   key={source}
                   type="button"
                   aria-pressed={active}
-                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
-                    }`}
+                  className={`${styles.toggleChip} ${
+                    active ? styles.toggleChipActive : ""
+                  }`}
                   onClick={() =>
-                    writeOnboardingDraftPatch({
-                      indoorEmissions: toggleStringItem(
-                        draft.indoorEmissions,
-                        source
-                      ),
-                    })
+                    dispatch(
+                      homeSlice.actions.patchHomeContext({
+                        indoorEmissions: toggleExclusiveStringItem(
+                          home.indoorEmissions,
+                          source,
+                          "None of these"
+                        ),
+                      })
+                    )
                   }
                 >
                   {source}
@@ -412,14 +605,91 @@ export function OnboardingHomeView() {
           </div>
         </div>
 
+        {/* Card F: Cleaning habits and indoor plants */}
+        <div className={styles.card}>
+          <div className={styles.sectionHeader}>
+            <h2 className={styles.sectionTitle}>
+              Cleaning Habits &amp; Indoor Plants
+            </h2>
+            <span className={styles.sectionEyebrow}>Card F</span>
+          </div>
+
+          <div className={styles.denseTwoCol}>
+            <div className={styles.fieldGroup}>
+              <span className={styles.fieldLabel}>Floor Cleaning Method</span>
+              <div className={styles.chipGroup}>
+                {CLEANING_HABIT_OPTIONS.map((habit: CleaningHabitOption) => {
+                  const active = home.cleaningHabit === habit;
+                  return (
+                    <button
+                      key={habit}
+                      type="button"
+                      aria-pressed={active}
+                      className={`${styles.toggleChip} ${
+                        active ? styles.toggleChipActive : ""
+                      }`}
+                      onClick={() =>
+                        dispatch(
+                          homeSlice.actions.patchHomeContext({
+                            cleaningHabit: habit,
+                          })
+                        )
+                      }
+                    >
+                      {habit}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className={styles.fieldGroup}>
+              <span className={styles.fieldLabel}>Indoor Plants Present</span>
+              <div className={styles.chipGroup}>
+                {[
+                  { label: "Yes, indoor plants", value: true },
+                  { label: "No indoor plants", value: false },
+                ].map((choice) => {
+                  const active = home.indoorPlantsPresent === choice.value;
+                  return (
+                    <button
+                      key={choice.label}
+                      type="button"
+                      aria-pressed={active}
+                      className={`${styles.toggleChip} ${
+                        active ? styles.toggleChipActive : ""
+                      }`}
+                      onClick={() =>
+                        dispatch(
+                          homeSlice.actions.patchHomeContext({
+                            indoorPlantsPresent: choice.value,
+                          })
+                        )
+                      }
+                    >
+                      {choice.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+          <span className={styles.itemMeta}>
+            Plants enhance home comfort but do not replace source control, ventilation timing, or HEPA filtration for PM2.5.
+          </span>
+        </div>
+
         <div className={styles.ctaRow}>
-          <Link href="/onboarding/routine" className={styles.primaryLinkCta}>
-            Continue to Routine →
+          <Link
+            href={ROUTES.ONBOARDING_ROUTINE}
+            className={styles.primaryLinkCta}
+          >
+            Continue to Lifestyle &amp; Routine →
           </Link>
           <Link
-            href="/onboarding/routine"
+            href={ROUTES.ONBOARDING_ROUTINE}
             className={styles.secondaryLinkCta}
-            onClick={() => skipOnboardingStep("home")}
+            onClick={() => dispatch(homeSlice.actions.setHomeSkipped(true))}
           >
             Skip for now
           </Link>
@@ -430,142 +700,661 @@ export function OnboardingHomeView() {
 }
 
 /**
- * Screen 5 — Stitch Lifestyle & Daily Routine UI controls (no P3 computation or fabricated metrics).
+ * Screen 4 — Progressive, Member-Associated Lifestyle & Adaptive Daily Routine Questionnaire.
+ * Replaces lengthy sequence with multi-category -> member mapping -> strictly conditional follow-up cards.
  */
 export function OnboardingRoutineView() {
-  const draft = useOnboardingVisualDraft();
+  const dispatch = useAppDispatch();
+  const visualLocation = useAppSelector((s) => s.location.visualLocation);
+  const members = useAppSelector((s) => s.household.members);
+  const lifestyle = useAppSelector((s) => s.lifestyle);
   const screen = ONBOARDING_SCREENS["screen-5-routine"];
+  const freqInputId = useId();
+  const routineNotesId = useId();
+
+  const activeCategories = lifestyle.selectedCategories;
+  const hasCommuterCategory =
+    activeCategories.includes("Office Worker") ||
+    activeCategories.includes("Student");
+  const hasOutdoorCategory = activeCategories.includes("Outdoor Activities");
+  const hasRemoteOnly =
+    activeCategories.length > 0 &&
+    !hasCommuterCategory &&
+    (activeCategories.includes("Remote Worker") ||
+      activeCategories.includes("Homemaker") ||
+      activeCategories.includes("Retired"));
+
+  const commuteTitle =
+    activeCategories.includes("Office Worker") &&
+    activeCategories.includes("Student")
+      ? "Office & Student Commute Travel"
+      : activeCategories.includes("Student")
+        ? "Student Campus Travel"
+        : "Office Commute Travel";
 
   return (
     <OnboardingScreenLayout
       screen={screen}
-      eyebrow="Step 4 of 5 · Lifestyle & Routines"
-      title="How does your day unfold?"
-      subtitle="Capture daily commute and outdoor habits so future modules align with your routine."
+      eyebrow="Step 4 of 4 · Progressive Lifestyle & Daily Routine"
+      title="How do your household days unfold?"
+      subtitle="Select applicable lifestyle categories, assign household members, and answer only the relevant follow-up questions."
       heroSlot={
         <AtmosphericBackdropHero
           stage={screen.stage}
-          location={draft.visualLocation}
+          location={visualLocation}
           size="compact"
-          eyebrow="Routine Horizon"
-          title={draft.visualLocation?.city ?? "Daily Commute Context"}
-          subtitle="Preferences stay in memory until upcoming guidance slices."
+          eyebrow="Adaptive Routine"
+          title={visualLocation?.city ?? "Daily Routine Context"}
+          subtitle="Irrelevant commute or vehicle prompts stay hidden automatically."
         />
       }
     >
       <div className={styles.stack}>
+        {/* Step 1: Select Lifestyle Categories + Step 2-3 Member Association */}
         <div className={styles.card}>
           <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>1. Primary Commute Mode</h2>
-            <span className={styles.sectionEyebrow}>Select one</span>
+            <h2 className={styles.sectionTitle}>
+              1. Select Lifestyle Categories
+            </h2>
+            <span className={styles.sectionEyebrow}>Multi-Select</span>
           </div>
-          <div
-            role="radiogroup"
-            aria-label="Primary Commute Mode"
-            className={styles.optionGrid}
-          >
-            {COMMUTE_MODES.map((mode) => {
-              const checked = draft.commuteMode === mode;
-              return (
-                <button
-                  key={mode}
-                  type="button"
-                  role="radio"
-                  aria-checked={checked}
-                  className={`${styles.optionButton} ${checked ? styles.optionButtonActive : ""
-                    }`}
-                  onClick={() =>
-                    writeOnboardingDraftPatch({ commuteMode: mode })
-                  }
-                >
-                  <span className={styles.itemTitle}>{mode}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+          <p className={styles.sectionHint}>
+            Choose all categories that describe people in your household today.
+          </p>
 
-        <div className={styles.card}>
-          <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>2. Departure Window</h2>
-            <span className={styles.sectionEyebrow}>Schedule Preference</span>
-          </div>
-          <div className={styles.chipGroup}>
-            {DEPARTURE_WINDOWS.map((windowLabel) => {
-              const active = draft.departureWindow === windowLabel;
+          <div className={styles.optionGrid}>
+            {REVISED_LIFESTYLE_CATEGORY_OPTIONS.map((category) => {
+              const active = activeCategories.includes(category);
               return (
                 <button
-                  key={windowLabel}
+                  key={category}
                   type="button"
                   aria-pressed={active}
-                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
-                    }`}
+                  className={`${styles.optionButton} ${
+                    active ? styles.optionButtonActive : ""
+                  }`}
                   onClick={() =>
-                    writeOnboardingDraftPatch({ departureWindow: windowLabel })
+                    dispatch(
+                      lifestyleSlice.actions.toggleLifestyleCategory({
+                        category,
+                        availableMemberIds: members.map((m) => m.id),
+                      })
+                    )
                   }
                 >
-                  {windowLabel}
+                  <span className={styles.itemTitle}>{category}</span>
+                  <span className={styles.itemMeta}>
+                    {LIFESTYLE_DESCRIPTIONS[category]}
+                  </span>
                 </button>
               );
             })}
           </div>
+
+          {activeCategories.length > 0 ? (
+            <div className={styles.stack}>
+              {activeCategories.map((category) => {
+                const assignedIds =
+                  lifestyle.categoryMemberIds[category] ?? [];
+                return (
+                  <div key={category} className={styles.roleAssignmentBox}>
+                    <span className={styles.fieldLabel}>
+                      Who fits &ldquo;{category}&rdquo;? (Select one or more)
+                    </span>
+                    {members.length === 0 ? (
+                      <p className={styles.itemMeta}>
+                        No individual members added yet —{" "}
+                        <Link
+                          href={ROUTES.ONBOARDING_HOUSEHOLD}
+                          className={styles.editLink}
+                        >
+                          add people in Step 2
+                        </Link>{" "}
+                        or continue with household-level defaults.
+                      </p>
+                    ) : (
+                      <div className={styles.chipGroup}>
+                        {members.map((member) => {
+                          const selected = assignedIds.includes(member.id);
+                          return (
+                            <button
+                              key={`${category}-${member.id}`}
+                              type="button"
+                              aria-pressed={selected}
+                              className={`${styles.toggleChip} ${
+                                selected ? styles.toggleChipActive : ""
+                              }`}
+                              onClick={() =>
+                                dispatch(
+                                  lifestyleSlice.actions.toggleCategoryMember({
+                                    category,
+                                    memberId: member.id,
+                                  })
+                                )
+                              }
+                            >
+                              {member.name || "Member"} ({member.ageGroup})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {hasRemoteOnly ? (
+            <p className={styles.contextStrip} role="status">
+              No daily office commute needed — workplace commute timing questions stay hidden.
+            </p>
+          ) : null}
         </div>
 
-        <div className={styles.card}>
-          <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>3. Work Modality</h2>
-            <span className={styles.sectionEyebrow}>Daily Setting</span>
-          </div>
-          <div className={styles.chipGroup}>
-            {WORK_MODALITIES.map((modality) => {
-              const active = draft.workModality === modality;
-              return (
-                <button
-                  key={modality}
-                  type="button"
-                  aria-pressed={active}
-                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+        {/* Conditional Card 1: Commute Travel (ONLY when Office Worker or Student is active) */}
+        {hasCommuterCategory ? (
+          <div className={styles.card}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>{commuteTitle}</h2>
+              <span className={styles.sectionEyebrow}>Card 1</span>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Primary Commute Mode"
+              className={styles.chipGroup}
+            >
+              {COMMUTE_MODES.map((mode) => {
+                const active = lifestyle.commuteMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`${styles.toggleChip} ${
+                      active ? styles.toggleChipActive : ""
                     }`}
-                  onClick={() =>
-                    writeOnboardingDraftPatch({ workModality: modality })
-                  }
-                >
-                  {modality}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                    onClick={() =>
+                      dispatch(
+                        lifestyleSlice.actions.patchLifestyle({
+                          commuteMode: mode,
+                        })
+                      )
+                    }
+                  >
+                    {mode}
+                  </button>
+                );
+              })}
+              {EXTRA_COMMUTE_MODES.map((mode) => {
+                const active = lifestyle.primaryMobilityMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    className={`${styles.toggleChip} ${
+                      active ? styles.toggleChipActive : ""
+                    }`}
+                    onClick={() =>
+                      dispatch(
+                        lifestyleSlice.actions.patchLifestyle({
+                          primaryMobilityMode: mode,
+                        })
+                      )
+                    }
+                  >
+                    {mode}
+                  </button>
+                );
+              })}
+            </div>
 
+            {lifestyle.primaryMobilityMode === "Multiple Modes" ? (
+              <div className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>
+                  Modes combined in multi-modal trips
+                </span>
+                <div className={styles.chipGroup}>
+                  {P1_MOBILITY_MODE_OPTIONS.slice(0, 6).map((mode) => {
+                    const active = lifestyle.secondaryModes.includes(mode);
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={active}
+                        className={`${styles.toggleChip} ${
+                          active ? styles.toggleChipActive : ""
+                        }`}
+                        onClick={() =>
+                          dispatch(
+                            lifestyleSlice.actions.patchLifestyle({
+                              secondaryModes: toggleTypedItem(
+                                lifestyle.secondaryModes,
+                                mode
+                              ),
+                            })
+                          )
+                        }
+                      >
+                        {mode}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Conditional Card 2: Departure & Return Window (ONLY for Commuter/Student) */}
+        {hasCommuterCategory ? (
+          <div className={styles.card}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>
+                Travel Timing &amp; Weekly Days
+              </h2>
+              <span className={styles.sectionEyebrow}>Card 2</span>
+            </div>
+            <div className={styles.denseTwoCol}>
+              <div className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>Departure Window</span>
+                <div className={styles.chipGroup}>
+                  {DEPARTURE_WINDOWS.map((win) => {
+                    const active = lifestyle.departureWindow === win;
+                    return (
+                      <button
+                        key={win}
+                        type="button"
+                        aria-pressed={active}
+                        className={`${styles.toggleChip} ${
+                          active ? styles.toggleChipActive : ""
+                        }`}
+                        onClick={() =>
+                          dispatch(
+                            lifestyleSlice.actions.patchLifestyle({
+                              departureWindow: win,
+                            })
+                          )
+                        }
+                      >
+                        {win}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label className={styles.fieldLabel} htmlFor={freqInputId}>
+                  Weekly commute days
+                </label>
+                <input
+                  id={freqInputId}
+                  type="number"
+                  min={0}
+                  max={7}
+                  step={1}
+                  placeholder="e.g., 5"
+                  className={styles.fieldInput}
+                  value={lifestyle.commuteFrequencyDaysPerWeek ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    if (!raw) return;
+                    const parsed = Number(raw);
+                    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 7) {
+                      dispatch(
+                        lifestyleSlice.actions.patchLifestyle({
+                          commuteFrequencyDaysPerWeek: parsed,
+                        })
+                      );
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className={styles.fieldGroup}>
+              <span className={styles.fieldLabel}>Typical Return Window</span>
+              <div className={styles.chipGroup}>
+                {RETURN_WINDOW_OPTIONS.map((ret) => {
+                  const active = lifestyle.returnWindow === ret;
+                  return (
+                    <button
+                      key={ret}
+                      type="button"
+                      aria-pressed={active}
+                      className={`${styles.toggleChip} ${
+                        active ? styles.toggleChipActive : ""
+                      }`}
+                      onClick={() =>
+                        dispatch(
+                          lifestyleSlice.actions.patchLifestyle({
+                            returnWindow: ret,
+                          })
+                        )
+                      }
+                    >
+                      {ret}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Conditional Card: Outdoor Activities (ONLY if Outdoor Activities category selected) */}
+        {hasOutdoorCategory ? (
+          <div className={styles.card}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>
+                Outdoor Activities &amp; Timing
+              </h2>
+              <span className={styles.sectionEyebrow}>Conditional</span>
+            </div>
+            <div className={styles.chipGroup}>
+              {OUTDOOR_ACTIVITY_OPTIONS.map((activity: OutdoorActivityOption) => {
+                const active = lifestyle.outdoorActivities.includes(activity);
+                return (
+                  <button
+                    key={activity}
+                    type="button"
+                    aria-pressed={active}
+                    className={`${styles.toggleChip} ${
+                      active ? styles.toggleChipActive : ""
+                    }`}
+                    onClick={() =>
+                      dispatch(
+                        lifestyleSlice.actions.patchLifestyle({
+                          outdoorActivities: toggleTypedItem(
+                            lifestyle.outdoorActivities,
+                            activity
+                          ),
+                        })
+                      )
+                    }
+                  >
+                    {activity}
+                  </button>
+                );
+              })}
+            </div>
+            {lifestyle.outdoorActivities.length > 0 ? (
+              <div className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>Preferred Time Window</span>
+                <div className={styles.chipGroup}>
+                  {ACTIVITY_TIME_WINDOW_OPTIONS.map((win) => {
+                    const active = lifestyle.activityTimeWindow === win;
+                    return (
+                      <button
+                        key={win}
+                        type="button"
+                        aria-pressed={active}
+                        className={`${styles.toggleChip} ${
+                          active ? styles.toggleChipActive : ""
+                        }`}
+                        onClick={() =>
+                          dispatch(
+                            lifestyleSlice.actions.patchLifestyle({
+                              activityTimeWindow: win,
+                            })
+                          )
+                        }
+                      >
+                        {win}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Conditional Vehicle & Alternative Access (Never asks Fuel/EV if No Personal Vehicle; never assumes transit access) */}
+        {activeCategories.length > 0 ? (
+          <div className={styles.card}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>
+                Vehicle &amp; Alternative Access (Optional)
+              </h2>
+              <span className={styles.sectionEyebrow}>Conditional</span>
+            </div>
+
+            <div className={styles.fieldGroup}>
+              <span className={styles.fieldLabel}>Vehicle Ownership</span>
+              <div className={styles.chipGroup}>
+                {VEHICLE_OWNERSHIP_OPTIONS.map((ownership) => {
+                  const active = lifestyle.vehicleOwnership === ownership;
+                  return (
+                    <button
+                      key={ownership}
+                      type="button"
+                      aria-pressed={active}
+                      className={`${styles.toggleChip} ${
+                        active ? styles.toggleChipActive : ""
+                      }`}
+                      onClick={() =>
+                        dispatch(
+                          lifestyleSlice.actions.patchLifestyle({
+                            vehicleOwnership: ownership,
+                          })
+                        )
+                      }
+                    >
+                      {ownership}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {lifestyle.vehicleOwnership &&
+            lifestyle.vehicleOwnership !== "No personal vehicle" ? (
+              <div className={styles.denseTwoCol}>
+                <div className={styles.fieldGroup}>
+                  <span className={styles.fieldLabel}>Fuel / Energy Type</span>
+                  <div className={styles.chipGroup}>
+                    {VEHICLE_FUEL_OPTIONS.map((fuel) => {
+                      const active = lifestyle.vehicleFuelType === fuel;
+                      return (
+                        <button
+                          key={fuel}
+                          type="button"
+                          aria-pressed={active}
+                          className={`${styles.toggleChip} ${
+                            active ? styles.toggleChipActive : ""
+                          }`}
+                          onClick={() =>
+                            dispatch(
+                              lifestyleSlice.actions.patchLifestyle({
+                                vehicleFuelType: fuel,
+                              })
+                            )
+                          }
+                        >
+                          {fuel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className={styles.fieldGroup}>
+                  <span className={styles.fieldLabel}>EV Charging Access</span>
+                  <div className={styles.chipGroup}>
+                    {TRANSPORT_ACCESS_OPTIONS.map((opt) => {
+                      const active = lifestyle.evChargingAccess === opt;
+                      return (
+                        <button
+                          key={`ev-${opt}`}
+                          type="button"
+                          aria-pressed={active}
+                          className={`${styles.toggleChip} ${
+                            active ? styles.toggleChipActive : ""
+                          }`}
+                          onClick={() =>
+                            dispatch(
+                              lifestyleSlice.actions.patchLifestyle({
+                                evChargingAccess: opt,
+                              })
+                            )
+                          }
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            <div className={styles.denseTwoCol}>
+              <div className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>
+                  Public Transit Access Nearby
+                </span>
+                <div className={styles.chipGroup}>
+                  {TRANSPORT_ACCESS_OPTIONS.map((opt) => {
+                    const active = lifestyle.publicTransitAccess === opt;
+                    return (
+                      <button
+                        key={`transit-${opt}`}
+                        type="button"
+                        aria-pressed={active}
+                        className={`${styles.toggleChip} ${
+                          active ? styles.toggleChipActive : ""
+                        }`}
+                        onClick={() =>
+                          dispatch(
+                            lifestyleSlice.actions.patchLifestyle({
+                              publicTransitAccess: opt,
+                            })
+                          )
+                        }
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>
+                  Carpool / Shared Ride Opportunity
+                </span>
+                <div className={styles.chipGroup}>
+                  {TRANSPORT_ACCESS_OPTIONS.map((opt) => {
+                    const active = lifestyle.carpoolAccess === opt;
+                    return (
+                      <button
+                        key={`carpool-${opt}`}
+                        type="button"
+                        aria-pressed={active}
+                        className={`${styles.toggleChip} ${
+                          active ? styles.toggleChipActive : ""
+                        }`}
+                        onClick={() =>
+                          dispatch(
+                            lifestyleSlice.actions.patchLifestyle({
+                              carpoolAccess: opt,
+                            })
+                          )
+                        }
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Concise Constraints & Optional Context */}
         <div className={styles.card}>
           <div className={styles.sectionHeader}>
-            <h2 className={styles.sectionTitle}>4. Outdoor Habits</h2>
-            <span className={styles.sectionEyebrow}>Routine Focus</span>
+            <h2 className={styles.sectionTitle}>
+              Practical Constraints &amp; Personal Notes (Optional)
+            </h2>
+            <span className={styles.sectionEyebrow}>Relevance Guard</span>
           </div>
+
           <div className={styles.chipGroup}>
-            {OUTDOOR_HABITS.map((habit) => {
-              const active = draft.outdoorHabit === habit;
-              return (
-                <button
-                  key={habit}
-                  type="button"
-                  aria-pressed={active}
-                  className={`${styles.toggleChip} ${active ? styles.toggleChipActive : ""
+            {PRACTICAL_CONSTRAINT_OPTIONS.map(
+              (constraint: PracticalConstraintOption) => {
+                const active =
+                  lifestyle.practicalConstraints.includes(constraint);
+                return (
+                  <button
+                    key={constraint}
+                    type="button"
+                    aria-pressed={active}
+                    className={`${styles.toggleChip} ${
+                      active ? styles.toggleChipActive : ""
                     }`}
-                  onClick={() =>
-                    writeOnboardingDraftPatch({ outdoorHabit: habit })
-                  }
-                >
-                  {habit}
-                </button>
-              );
-            })}
+                    onClick={() =>
+                      dispatch(
+                        lifestyleSlice.actions.patchLifestyle({
+                          practicalConstraints: toggleTypedItem(
+                            lifestyle.practicalConstraints,
+                            constraint
+                          ),
+                        })
+                      )
+                    }
+                  >
+                    {constraint}
+                  </button>
+                );
+              }
+            )}
+          </div>
+
+          <div className={styles.fieldGroup}>
+            <label htmlFor={routineNotesId} className={styles.fieldLabel}>
+              Anything else that helps tailor your daily plan?
+            </label>
+            <textarea
+              id={routineNotesId}
+              className={styles.fieldTextarea}
+              maxLength={MAX_CUSTOM_NOTE_LENGTH}
+              value={lifestyle.routineCustomNotes}
+              placeholder="e.g., 7:45 AM school drop-off before office, prefer budget-friendly indoor actions."
+              onChange={(e) =>
+                dispatch(
+                  lifestyleSlice.actions.patchLifestyle({
+                    routineCustomNotes: e.target.value.slice(
+                      0,
+                      MAX_CUSTOM_NOTE_LENGTH
+                    ),
+                  })
+                )
+              }
+            />
           </div>
         </div>
 
         <div className={styles.ctaRow}>
-          <Link href="/onboarding/review" className={styles.primaryLinkCta}>
-            Review Setup →
+          <Link
+            href={ROUTES.ONBOARDING_COMPLETION}
+            className={styles.primaryLinkCta}
+          >
+            Get My Recommendations →
+          </Link>
+          <Link
+            href={ROUTES.ONBOARDING_COMPLETION}
+            className={styles.secondaryLinkCta}
+            onClick={() =>
+              dispatch(lifestyleSlice.actions.setLifestyleSkipped(true))
+            }
+          >
+            Skip for now
           </Link>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import DailyPlanPage from "@/app/daily-plan/page";
 import { DailyPlanView } from "@/frontend/components/routine";
+import { ReduxProvider } from "@/frontend/store";
 import {
   resetOnboardingDraft,
   skipOnboardingStep,
@@ -389,26 +390,19 @@ describe("P1-C Phase 2: Daily Plan & Contextual Recommendation UI", () => {
   });
 
   it("renders /daily-plan App Router page safely on direct visit", async () => {
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ ok: true, data: makePlanResponse() }),
-    });
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    try {
-      render(<DailyPlanPage />);
+    render(
+      <ReduxProvider>
+        <DailyPlanPage />
+      </ReduxProvider>
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: /Your Daily Clean-Air Plan/i })
+    ).toBeInTheDocument();
+    await waitFor(() => {
       expect(
-        screen.getByRole("heading", { level: 1, name: /Daily Routine Plan/i })
+        screen.getByText(/No recommendations prepared yet/i)
       ).toBeInTheDocument();
-      await waitFor(() => {
-        expect(
-          screen.getByText(/Daily air-quality plan for Jaipur/i)
-        ).toBeInTheDocument();
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    });
   });
 
   it("handles STALE status banner Refresh action, missing airQuality reason/station/state fallbacks, and null slot emptyStateNote", async () => {

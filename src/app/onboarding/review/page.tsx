@@ -1,5 +1,7 @@
-import { OnboardingReviewView } from "@/frontend/components/onboarding";
+import { redirect } from "next/navigation";
+import { ROUTES } from "@/shared/constants/app";
 
-export default function OnboardingReviewPage() {
-  return <OnboardingReviewView />;
+export default function OnboardingReviewRedirectPage() {
+  redirect(ROUTES.RECOMMENDATIONS);
+  return null;
 }

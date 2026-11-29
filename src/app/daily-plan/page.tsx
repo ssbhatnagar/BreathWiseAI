@@ -1,5 +1,5 @@
-import { DailyPlanView } from "@/frontend/components/routine";
+import { FinalPlanWorkspace } from "@/frontend/components/recommendations";
 
 export default function DailyPlanPage() {
-  return <DailyPlanView />;
+  return <FinalPlanWorkspace />;
 }

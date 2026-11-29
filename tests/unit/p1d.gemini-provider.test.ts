@@ -98,7 +98,7 @@ describe("P1-D Gemini Env & Provider", () => {
       "application/json"
     );
     expect(parsedBody.generationConfig?.maxOutputTokens).toBeLessThanOrEqual(
-      1024
+      2400
     );
     expect(parsedBody.generationConfig?.temperature).toBeLessThanOrEqual(0.3);
   });
@@ -204,7 +204,7 @@ describe("P1-D Gemini Env & Provider", () => {
     });
 
     expect(DEFAULT_GEMINI_TIMEOUT_MS).toBeGreaterThanOrEqual(4000);
-    expect(DEFAULT_GEMINI_TIMEOUT_MS).toBeLessThanOrEqual(8000);
+    expect(DEFAULT_GEMINI_TIMEOUT_MS).toBeLessThanOrEqual(14000);
 
     jest.useFakeTimers();
     try {

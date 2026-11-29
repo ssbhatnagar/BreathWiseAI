@@ -1,5 +1,5 @@
-import { OnboardingCompletionView } from "@/frontend/components/onboarding";
+import { RecommendationGenerationView } from "@/frontend/components/recommendations";
 
-export default function OnboardingCompletionPage() {
-  return <OnboardingCompletionView />;
+export default function OnboardingGenerationPage() {
+  return <RecommendationGenerationView />;
 }

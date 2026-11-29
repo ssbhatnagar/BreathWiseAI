@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { ReduxProvider } from "@/frontend/store/ReduxProvider";
 import { APP_DESCRIPTION, APP_NAME } from "@/shared/constants/app";
 import "./globals.css";
 
@@ -21,7 +22,9 @@ interface RootLayoutProps {
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <ReduxProvider>{children}</ReduxProvider>
+      </body>
     </html>
   );
 }

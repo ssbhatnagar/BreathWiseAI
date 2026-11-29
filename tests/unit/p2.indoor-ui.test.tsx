@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import OnboardingHomePage from "@/app/onboarding/home/page";
 import { DailyPlanView, IndoorGuidanceSection } from "@/frontend/components/routine";
 import { fetchDailyRoutinePlan } from "@/frontend/services/daily-routine.client";
+import { ReduxProvider } from "@/frontend/store";
 import {
   readOnboardingSession,
   resetOnboardingDraft,
@@ -253,7 +254,11 @@ describe("P2 Indoor Guidance Frontend Integration & Validation", () => {
     expect(nonObjIndoor.ok).toBe(false);
 
     // Screen 4 Home "Skip for now" records home as skipped cleanly
-    const { unmount } = render(<OnboardingHomePage />);
+    const { unmount } = render(
+      <ReduxProvider>
+        <OnboardingHomePage />
+      </ReduxProvider>
+    );
     fireEvent.click(screen.getByRole("link", { name: /Skip for now/i }));
     expect(readOnboardingSession().skippedSteps).toContain("home");
     unmount();

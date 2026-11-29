@@ -1,15 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AtmosphericBackdropHero } from "@/frontend/components/layout";
 import { ONBOARDING_SCREENS } from "@/frontend/constants/onboarding-flow";
 import {
+  buildConfirmedRoutineProfileInput,
+  computeProfileFingerprint,
   confirmReviewedFields,
+  storePillarBundle,
   useOnboardingSession,
   useOnboardingVisualDraft,
   type OnboardingProfileFieldKey,
 } from "@/frontend/services/onboarding-context.client";
+import { fetchCoordinatedPillarBundle } from "@/frontend/services/pillar-journey.client";
+import { ROUTES } from "@/shared/constants/app";
 import { OnboardingScreenLayout } from "./OnboardingScreenLayout";
 import styles from "./OnboardingViews.module.css";
 
@@ -28,24 +34,6 @@ const WELCOME_PILLARS = [
     code: "Pillar 3",
     title: "Environmental Sustainability Impact",
     description: "Lower commute emissions & shared clean-air habits.",
-  },
-] as const;
-
-const COMPLETION_PILLARS = [
-  {
-    code: "Pillar 1",
-    title: "Low-Emission Routines",
-    description: "Safest morning commute & walk windows grounded in outdoor telemetry.",
-  },
-  {
-    code: "Pillar 2",
-    title: "Indoor Protection",
-    description: "Ventilation timing & indoor mitigation guidance aligned with your home.",
-  },
-  {
-    code: "Pillar 3",
-    title: "Sustainable Impact",
-    description: "Community-conscious daily travel habits that help clear shared air.",
   },
 ] as const;
 
@@ -170,6 +158,12 @@ export function OnboardingReviewView() {
     };
   };
 
+  const optionalConfirmedFields = (
+    step: Exclude<"household" | "home" | "routine", never>,
+    keys: readonly OnboardingProfileFieldKey[]
+  ): OnboardingProfileFieldKey[] =>
+    skippedSteps.includes(step) ? [] : keys.filter(isEditedOrConfirmed);
+
   const displayedReviewFields: OnboardingProfileFieldKey[] = [
     ...(skippedSteps.includes("household")
       ? ([] as OnboardingProfileFieldKey[])
@@ -180,6 +174,11 @@ export function OnboardingReviewView() {
           ...(isEditedOrConfirmed("sensitivities")
             ? (["sensitivities"] as const)
             : ([] as const)),
+          ...optionalConfirmedFields("household", [
+            "householdScheduleFocus",
+            "hasPetsOrAllergens",
+            "members",
+          ]),
         ] as const)),
     ...(skippedSteps.includes("home")
       ? ([] as OnboardingProfileFieldKey[])
@@ -193,6 +192,17 @@ export function OnboardingReviewView() {
           ...(isEditedOrConfirmed("indoorEmissions")
             ? (["indoorEmissions"] as const)
             : ([] as const)),
+          ...optionalConfirmedFields("home", [
+            "roomsCount",
+            "hasBalconyOrTerrace",
+            "crossVentilationSupport",
+            "kitchenExhaustStatus",
+            "purifierUsageHabit",
+            "indoorPlantsPresent",
+            "cleaningHabit",
+            "ventilationTimingHabit",
+            "homeCustomNotes",
+          ]),
         ] as const)),
     ...(skippedSteps.includes("routine")
       ? ([] as OnboardingProfileFieldKey[])
@@ -203,6 +213,18 @@ export function OnboardingReviewView() {
           ...(isEditedOrConfirmed("outdoorHabit")
             ? (["outdoorHabit"] as const)
             : ([] as const)),
+          ...optionalConfirmedFields("routine", [
+            "routineCustomNotes",
+            "willingAlternatives",
+            "currentSustainableHabits",
+            "wasteAndRecyclingHabit",
+            "energyUsageHabit",
+            "shoppingPreference",
+            "communityResources",
+            "practicalConstraints",
+            "sustainabilityGoals",
+            "sustainabilityCustomNotes",
+          ]),
         ] as const)),
   ];
 
@@ -222,6 +244,40 @@ export function OnboardingReviewView() {
   ];
   const householdState = formatFieldEntries(householdEntries);
   const householdConfirmedCount = householdState.editedOrConfirmed.length;
+  const adaptiveHouseholdNotes: string[] = [];
+  if (
+    !skippedSteps.includes("household") &&
+    isEditedOrConfirmed("members") &&
+    draft.householdMembers.length > 0
+  ) {
+    const memberSummaries = draft.householdMembers.map((member) => {
+      const sensText =
+        member.sensitivities.length > 0 &&
+        !member.sensitivities.includes("Prefer not to say")
+          ? `: ${member.sensitivities.join(", ")}`
+          : "";
+      return `${member.name} (${member.ageGroup}${sensText})`;
+    });
+    adaptiveHouseholdNotes.push(`Members: ${memberSummaries.join("; ")}`);
+  }
+  if (
+    !skippedSteps.includes("household") &&
+    isEditedOrConfirmed("householdScheduleFocus") &&
+    draft.householdScheduleFocus.length > 0
+  ) {
+    adaptiveHouseholdNotes.push(
+      `Focus: ${draft.householdScheduleFocus.join(", ")}`
+    );
+  }
+  if (
+    !skippedSteps.includes("household") &&
+    isEditedOrConfirmed("hasPetsOrAllergens") &&
+    draft.hasPetsOrAllergens !== null
+  ) {
+    adaptiveHouseholdNotes.push(
+      draft.hasPetsOrAllergens ? "Pets / indoor allergens present" : "No pets / major allergens"
+    );
+  }
 
   const routineEntries: ReadonlyArray<{
     key: OnboardingProfileFieldKey;
@@ -233,9 +289,83 @@ export function OnboardingReviewView() {
     { key: "outdoorHabit", label: draft.outdoorHabit },
   ];
   const routineState = formatFieldEntries(routineEntries);
+  const adaptiveRoutineNotes: string[] = [];
+  if (
+    !skippedSteps.includes("routine") &&
+    isEditedOrConfirmed("lifestyleCategory") &&
+    draft.lifestyleCategory
+  ) {
+    adaptiveRoutineNotes.push(`Lifestyle: ${draft.lifestyleCategory}`);
+  }
+  if (
+    !skippedSteps.includes("routine") &&
+    isEditedOrConfirmed("primaryMobilityMode") &&
+    draft.primaryMobilityMode
+  ) {
+    adaptiveRoutineNotes.push(`Mobility: ${draft.primaryMobilityMode}`);
+  }
+  if (
+    !skippedSteps.includes("routine") &&
+    isEditedOrConfirmed("outdoorActivities") &&
+    draft.outdoorActivities.length > 0
+  ) {
+    adaptiveRoutineNotes.push(
+      `Outdoor Activities: ${draft.outdoorActivities.join(", ")}`
+    );
+  }
+  if (
+    !skippedSteps.includes("routine") &&
+    isEditedOrConfirmed("regularDestination") &&
+    draft.regularDestination
+  ) {
+    adaptiveRoutineNotes.push(
+      draft.regularDestination.status === "skipped"
+        ? "Destination: Skipped"
+        : `Destination: ${draft.regularDestination.label ?? draft.regularDestination.city ?? "Confirmed"}`
+    );
+  }
+  if (
+    !skippedSteps.includes("routine") &&
+    isEditedOrConfirmed("routineCustomNotes") &&
+    draft.routineCustomNotes.trim().length > 0
+  ) {
+    adaptiveRoutineNotes.push(`Routine note: "${draft.routineCustomNotes.trim()}"`);
+  }
+  if (
+    !skippedSteps.includes("routine") &&
+    isEditedOrConfirmed("willingAlternatives") &&
+    draft.willingAlternatives.length > 0
+  ) {
+    adaptiveRoutineNotes.push(
+      `Open to trying: ${draft.willingAlternatives.join(", ")}`
+    );
+  }
+  if (
+    !skippedSteps.includes("routine") &&
+    isEditedOrConfirmed("practicalConstraints") &&
+    draft.practicalConstraints.length > 0
+  ) {
+    adaptiveRoutineNotes.push(
+      `Constraints: ${draft.practicalConstraints.join(", ")}`
+    );
+  }
+  if (
+    !skippedSteps.includes("routine") &&
+    isEditedOrConfirmed("sustainabilityGoals") &&
+    draft.sustainabilityGoals.length > 0
+  ) {
+    adaptiveRoutineNotes.push(`Goals: ${draft.sustainabilityGoals.join(", ")}`);
+  }
+  if (
+    !skippedSteps.includes("routine") &&
+    isEditedOrConfirmed("sustainabilityCustomNotes") &&
+    draft.sustainabilityCustomNotes.trim().length > 0
+  ) {
+    adaptiveRoutineNotes.push(
+      `Sustainability note: "${draft.sustainabilityCustomNotes.trim()}"`
+    );
+  }
   const routineConfirmedCount = routineState.editedOrConfirmed.length;
-
-  const confirmedActiveKeys = displayedReviewFields.filter(isEditedOrConfirmed);
 
   const emissionsText =
     draft.indoorEmissions.length > 0
@@ -253,111 +383,128 @@ export function OnboardingReviewView() {
   ];
   const homeState = formatFieldEntries(homeEntries);
   const homeConfirmedCount = homeState.editedOrConfirmed.length;
+  const adaptiveHomeNotes: string[] = [];
+  if (
+    !skippedSteps.includes("home") &&
+    isEditedOrConfirmed("roomsCount") &&
+    draft.roomsCount !== null
+  ) {
+    adaptiveHomeNotes.push(`${draft.roomsCount} rooms`);
+  }
+  if (
+    !skippedSteps.includes("home") &&
+    isEditedOrConfirmed("kitchenExhaustStatus") &&
+    draft.kitchenExhaustStatus
+  ) {
+    adaptiveHomeNotes.push(`Kitchen exhaust: ${draft.kitchenExhaustStatus}`);
+  }
+  if (
+    !skippedSteps.includes("home") &&
+    isEditedOrConfirmed("cleaningHabit") &&
+    draft.cleaningHabit
+  ) {
+    adaptiveHomeNotes.push(`Cleaning: ${draft.cleaningHabit}`);
+  }
+  if (
+    !skippedSteps.includes("home") &&
+    isEditedOrConfirmed("homeCustomNotes") &&
+    draft.homeCustomNotes.trim().length > 0
+  ) {
+    adaptiveHomeNotes.push(`Home note: "${draft.homeCustomNotes.trim()}"`);
+  }
 
   const buildDomainStatusText = (
     skipped: boolean,
     state: ReturnType<typeof formatFieldEntries>,
-    totalFields: number
+    totalFields: number,
+    hasExtraNotes: boolean = false
   ): string => {
     if (skipped) {
-      return "Skipped · Excluded from daily plan";
+      return "Skipped for now";
     }
     const count = state.editedOrConfirmed.length;
-    if (count === 0) {
-      return "Default example · Excluded unless edited";
+    if (count === 0 && !hasExtraNotes) {
+      return "Optional details not customized yet";
     }
-    const confirmedSuffix = state.hasConfirmed ? " · Review confirmed" : "";
-    if (count < totalFields) {
-      return `Partially edited · Only edited items active${confirmedSuffix}`;
+    if (count < totalFields && !hasExtraNotes) {
+      return "Partially customized · Included in recommendations";
     }
-    return `Edited by you · Active in daily plan${confirmedSuffix}`;
+    return "Confirmed · Included in recommendations";
   };
 
   const formatActivePrefix = (state: ReturnType<typeof formatFieldEntries>) =>
-    state.anyModified ? "Edited" : "Confirmed";
+    state.anyModified ? "Updated" : "Confirmed";
 
   const summaryRows = [
     {
-      label: "Location & Station",
+      label: "Location & Outdoor Air",
       statusText: session.selectedLocation
-        ? "Confirmed location · Active in daily plan"
-        : "Default preview · Configure on Step 1",
+        ? "Confirmed location · CPCB telemetry connected"
+        : "Not set yet — select your city or GPS on Step 1",
       value: locationLabel,
-      defaultDetails: null as string | null,
+      defaultDetails: session.latestAirQuality?.aqi !== null && session.latestAirQuality?.aqi !== undefined
+        ? `Observed AQI: ${session.latestAirQuality.aqi} (${session.latestAirQuality.aqiCategory ?? session.latestAirQuality.freshness})`
+        : null,
       href: "/onboarding/location",
       action: "Edit",
       ariaLabel: "Edit location settings",
     },
     {
-      label: "Household & Health",
+      label: "Individual Household",
       statusText: buildDomainStatusText(
         skippedSteps.includes("household"),
         householdState,
-        householdEntries.length
+        householdEntries.length,
+        adaptiveHouseholdNotes.length > 0
       ),
       value: skippedSteps.includes("household")
-        ? "Skipped during setup (remains unknown for recommendations)"
-        : householdConfirmedCount > 0 &&
-            householdConfirmedCount < householdEntries.length
-          ? `${formatActivePrefix(householdState)}: ${householdState.editedOrConfirmed.join(", ")} · Untouched defaults excluded from daily plan`
-          : householdConfirmedCount === householdEntries.length
-            ? `${formatActivePrefix(householdState)}: ${householdState.editedOrConfirmed.join(", ")}`
+        ? "Skipped — not used for personalized guidance"
+        : householdConfirmedCount > 0
+          ? `${formatActivePrefix(householdState)}: ${[...householdState.editedOrConfirmed, ...adaptiveHouseholdNotes].join(" · ")}`
+          : adaptiveHouseholdNotes.length > 0
+            ? adaptiveHouseholdNotes.join(" · ")
             : `${totalMembers} members (${draft.childrenCount} children, ${draft.seniorsCount} seniors, ${draft.adultsCount} adults) · Sensitivities: ${sensitivitiesText}`,
-      defaultDetails:
-        !skippedSteps.includes("household") &&
-        householdConfirmedCount > 0 &&
-        householdState.untouched.length > 0
-          ? `Untouched defaults (not active): ${householdState.untouched.join(" · ")}`
-          : null,
+      defaultDetails: null as string | null,
       href: "/onboarding/household",
       action: "Edit",
       ariaLabel: "Edit household settings",
     },
     {
-      label: "Home Environment",
+      label: "Home & Indoor Environment",
       statusText: buildDomainStatusText(
         skippedSteps.includes("home"),
         homeState,
-        homeEntries.length
+        homeEntries.length,
+        adaptiveHomeNotes.length > 0
       ),
       value: skippedSteps.includes("home")
-        ? "Skipped during setup (remains unknown for recommendations)"
-        : homeConfirmedCount > 0 && homeConfirmedCount < homeEntries.length
-          ? `${formatActivePrefix(homeState)}: ${homeState.editedOrConfirmed.join(", ")} · Untouched defaults excluded from daily plan`
-          : homeConfirmedCount === homeEntries.length
-            ? `${formatActivePrefix(homeState)}: ${homeState.editedOrConfirmed.join(", ")}`
-            : `${draft.homeType} · ${draft.ventilationPreference} · ${draft.purifierStatus} · Emissions: ${emissionsText}`,
-      defaultDetails:
-        !skippedSteps.includes("home") &&
-        homeConfirmedCount > 0 &&
-        homeState.untouched.length > 0
-          ? `Untouched defaults (not active): ${homeState.untouched.join(" · ")}`
-          : null,
+        ? "Skipped — not used for personalized guidance"
+        : homeConfirmedCount > 0
+          ? `${formatActivePrefix(homeState)}: ${[...homeState.editedOrConfirmed, ...adaptiveHomeNotes].join(" · ")}`
+          : adaptiveHomeNotes.length > 0
+            ? adaptiveHomeNotes.join(" · ")
+            : `${draft.homeType} · ${draft.ventilationPreference} · ${draft.purifierStatus} · Sources: ${emissionsText}`,
+      defaultDetails: null as string | null,
       href: "/onboarding/home",
       action: "Edit",
       ariaLabel: "Edit home settings",
     },
     {
-      label: "Daily Routine",
+      label: "Daily Routine & Sustainability",
       statusText: buildDomainStatusText(
         skippedSteps.includes("routine"),
         routineState,
-        routineEntries.length
+        routineEntries.length,
+        adaptiveRoutineNotes.length > 0
       ),
       value: skippedSteps.includes("routine")
-        ? "Skipped during setup (remains unknown for recommendations)"
-        : routineConfirmedCount > 0 &&
-            routineConfirmedCount < routineEntries.length
-          ? `${formatActivePrefix(routineState)}: ${routineState.editedOrConfirmed.join(", ")} · Untouched defaults excluded from daily plan`
-          : routineConfirmedCount === routineEntries.length
-            ? `${formatActivePrefix(routineState)}: ${routineState.editedOrConfirmed.join(", ")}`
+        ? "Skipped — not used for personalized guidance"
+        : routineConfirmedCount > 0
+          ? `${formatActivePrefix(routineState)}: ${[...routineState.editedOrConfirmed, ...adaptiveRoutineNotes].join(" · ")}`
+          : adaptiveRoutineNotes.length > 0
+            ? adaptiveRoutineNotes.join(" · ")
             : `${draft.commuteMode} · ${draft.departureWindow} · ${draft.workModality} · ${draft.outdoorHabit}`,
-      defaultDetails:
-        !skippedSteps.includes("routine") &&
-        routineConfirmedCount > 0 &&
-        routineState.untouched.length > 0
-          ? `Untouched defaults (not active): ${routineState.untouched.join(" · ")}`
-          : null,
+      defaultDetails: null as string | null,
       href: "/onboarding/routine",
       action: "Edit",
       ariaLabel: "Edit routine settings",
@@ -365,28 +512,24 @@ export function OnboardingReviewView() {
   ];
 
   const confirmationButtonLabel = !summaryConfirmed
-    ? "Confirm displayed summary details"
-    : confirmedActiveKeys.length === 0
-      ? "Reviewed · 0 edited preferences active (untouched defaults excluded) ✓"
-      : confirmedActiveKeys.length < displayedReviewFields.length
-        ? `Confirmed: ${confirmedActiveKeys.join(", ")} · Untouched defaults remain excluded ✓`
-        : "All displayed preferences confirmed ✓";
+    ? "Mark Profile as Reviewed"
+    : "Profile Reviewed ✓";
 
   return (
     <OnboardingScreenLayout
       screen={screen}
-      eyebrow="Profile Verification"
-      title="Review Your BreatheWise Setup"
-      subtitle="Check your configured onboarding profile. Visual atmospheric clarity reflects your progress through setup—never measured environmental air quality."
+      eyebrow="Screen 5 · Profile Review"
+      title="Review Your Supplied Information"
+      subtitle="Verify your location, household members, home details, daily routine, and custom notes before we prepare recommendations."
+      footerNote="BreatheWise AI · Review your answers before recommendation preparation."
       heroSlot={
         <AtmosphericBackdropHero
           stage={screen.stage}
           location={draft.visualLocation}
           size="compact"
-          eyebrow="Visual Clarity Metaphor"
-          title={draft.visualLocation?.city ?? "Indian Urban Backdrop"}
-          subtitle="Same landmark carried seamlessly from your selected location."
-          showMetaphorNotice
+          eyebrow="Profile Summary"
+          title={draft.visualLocation?.city ?? "Active Profile"}
+          subtitle="Everything below grounds your personalized recommendations."
         />
       }
     >
@@ -411,18 +554,6 @@ export function OnboardingReviewView() {
           </div>
         ))}
 
-        <div className={styles.card}>
-          <div className={styles.sectionHeader}>
-            <span className={styles.sectionEyebrow}>Three Pillars Context</span>
-            <span className={styles.pillAccent}>UI Preview Ready</span>
-          </div>
-          <div className={styles.trustRow}>
-            <span className={styles.subBadge}>Daily Routine Guidance</span>
-            <span className={styles.subBadge}>Indoor Protection</span>
-            <span className={styles.subBadge}>Sustainable Impact</span>
-          </div>
-        </div>
-
         <div className={styles.ctaRow}>
           <button
             type="button"
@@ -434,8 +565,12 @@ export function OnboardingReviewView() {
           >
             {confirmationButtonLabel}
           </button>
-          <Link href="/onboarding/completion" className={styles.primaryLinkCta}>
-            Confirm &amp; Complete Onboarding →
+          <Link
+            href="/onboarding/completion"
+            className={styles.primaryLinkCta}
+            onClick={() => confirmReviewedFields(displayedReviewFields)}
+          >
+            Prepare My Recommendations →
           </Link>
         </div>
       </div>
@@ -444,76 +579,186 @@ export function OnboardingReviewView() {
 }
 
 /**
- * Screen 7 — Stitch Onboarding Completion UI view with crystal-dawn visual metaphor & ethical notice.
+ * Screen 6 — Polished Recommendation Preparation executing the single Stage 1 coordinated Gemini request.
  */
 export function OnboardingCompletionView() {
-  const draft = useOnboardingVisualDraft();
+  const router = useRouter();
+  const session = useOnboardingSession();
+  const draft = session.draft;
   const screen = ONBOARDING_SCREENS["screen-7-completion"];
+
+  const currentFingerprint = computeProfileFingerprint(session);
+  const alreadyPrepared =
+    Boolean(session.pillarBundle) &&
+    session.pillarBundleSignature === currentFingerprint;
+
+  const [prepState, setPrepState] = useState<"preparing" | "ready" | "error">(
+    alreadyPrepared ? "ready" : "preparing"
+  );
+  const [errorReason, setErrorReason] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+
+  const runPreparation = useCallback(
+    async (signal?: AbortSignal) => {
+      const callId = ++requestIdRef.current;
+      setPrepState("preparing");
+      setErrorReason(null);
+
+      const profile = buildConfirmedRoutineProfileInput(session);
+      const outcome = await fetchCoordinatedPillarBundle(
+        {
+          location: session.selectedLocation,
+          profile,
+          droppedKeys: session.droppedRecommendationKeys,
+          regenerateTarget: "all",
+        },
+        signal
+      );
+
+      if (signal?.aborted || callId !== requestIdRef.current) {
+        return;
+      }
+
+      if (!outcome.ok) {
+        setPrepState("error");
+        setErrorReason(outcome.reason);
+        return;
+      }
+
+      storePillarBundle(outcome.data, currentFingerprint, "all");
+      setPrepState("ready");
+    },
+    [currentFingerprint, session]
+  );
+
+  useEffect(() => {
+    if (alreadyPrepared) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void runPreparation(controller.signal);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // Trigger once per distinct fingerprint mount without looping on intermediate session updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alreadyPrepared, currentFingerprint]);
+
+  const effectivePrepState = alreadyPrepared ? "ready" : prepState;
+
+  useEffect(() => {
+    if (effectivePrepState !== "ready" || alreadyPrepared) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      router.push(ROUTES.RECOMMENDATIONS_P1);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [alreadyPrepared, effectivePrepState, router]);
 
   return (
     <OnboardingScreenLayout
       screen={screen}
-      eyebrow="Awareness · Action · Impact"
-      title="A clearer tomorrow starts with what we do today."
-      subtitle="Your BreatheWise onboarding preferences are organized alongside your selected city backdrop."
+      eyebrow="Preparing Recommendations"
+      title="Crafting your personalized action plan"
+      subtitle="We are analyzing your household profile, home environment, daily schedule, sustainability preferences, and outdoor air quality."
+      footerNote="BreatheWise AI · Preparing personalized recommendations across all three pillars."
       heroSlot={
         <AtmosphericBackdropHero
           stage={screen.stage}
           location={draft.visualLocation}
           size="featured"
-          eyebrow="Clear Dawn Metaphor"
+          eyebrow="Personalized Analysis"
           title={
             draft.visualLocation?.city
-              ? `${draft.visualLocation.city} Horizon`
-              : "Indian Urban Horizon"
+              ? `${draft.visualLocation.city} Environmental Profile`
+              : "Personal Environmental Profile"
           }
-          subtitle="Clearer backdrop symbolizes readiness, not improved outdoor air."
-          showMetaphorNotice
+          subtitle="Connecting verified outdoor air quality with your answers."
         />
       }
     >
       <div className={styles.stack}>
         <div className={styles.card}>
-          <h2 className={styles.sectionTitle}>
-            This is what we want you to experience in real life too.
-          </h2>
-          <p className={styles.sectionHint}>
-            BreatheWise AI helps you make informed choices for your family, your
-            community, and the air we all share.
-          </p>
-        </div>
+          <div className={styles.sectionHeader}>
+            <h2 className={styles.sectionTitle}>
+              {effectivePrepState === "preparing"
+                ? "Preparing tailored recommendations…"
+                : effectivePrepState === "ready"
+                  ? "Your recommendations are ready"
+                  : "Unable to complete preparation"}
+            </h2>
+            <span className={styles.pillAccent}>
+              {effectivePrepState === "preparing"
+                ? "In Progress"
+                : effectivePrepState === "ready"
+                  ? "Ready"
+                  : "Needs Attention"}
+            </span>
+          </div>
 
-        <div className={styles.ethicalNotice} role="note">
-          <strong>Notice:</strong> This visual transformation is a metaphor for
-          awareness and proactive decisions. Real-world clean air requires
-          sustained collective commitment, clean public transit, and community
-          action.
-        </div>
-
-        <div className={styles.sectionHeader}>
-          <span className={styles.sectionEyebrow}>Your Pillars of Action</span>
-          <span className={styles.pillAccent}>Ready to Deploy</span>
-        </div>
-
-        {COMPLETION_PILLARS.map((pillar) => (
-          <article key={pillar.code} className={styles.itemCard}>
-            <div className={styles.itemCopy}>
-              <span className={styles.sectionEyebrow}>{pillar.code}</span>
-              <h2 className={styles.itemTitle}>{pillar.title}</h2>
-              <p className={styles.itemMeta}>{pillar.description}</p>
+          <div className={styles.prepProgressList} aria-live="polite">
+            <div className={`${styles.prepStepRow} ${styles.prepStepDone}`}>
+              <span className={`${styles.prepDot} ${styles.prepDotActive}`} />
+              <span>Included individual household, home, routine &amp; sustainability answers</span>
             </div>
-          </article>
-        ))}
+            <div className={`${styles.prepStepRow} ${styles.prepStepDone}`}>
+              <span className={`${styles.prepDot} ${styles.prepDotActive}`} />
+              <span>Grounded against verified outdoor CPCB air-quality readings</span>
+            </div>
+            <div
+              className={`${styles.prepStepRow} ${
+                effectivePrepState === "ready" ? styles.prepStepDone : ""
+              }`}
+            >
+              <span
+                className={`${styles.prepDot} ${
+                  effectivePrepState === "ready" ? styles.prepDotActive : ""
+                }`}
+              />
+              <span>
+                {effectivePrepState === "preparing"
+                  ? "Generating Daily Routine, Home Protection & Sustainability choices…"
+                  : effectivePrepState === "ready"
+                    ? "Recommendations prepared across all three pillars"
+                    : "Generation paused — you can retry immediately"}
+              </span>
+            </div>
+          </div>
+
+          {errorReason ? (
+            <div className={styles.errorNotice} role="alert">
+              {errorReason}
+            </div>
+          ) : null}
+        </div>
 
         <div className={styles.ctaRow}>
-          <Link href="/daily-plan" className={styles.primaryLinkCta}>
-            View My Daily Action Plan →
-          </Link>
-          <Link href="/onboarding/location" className={styles.secondaryLinkCta}>
-            Inspect Live Outdoor AQI →
-          </Link>
-          <Link href="/onboarding/welcome" className={styles.secondaryLinkCta}>
-            Restart Guided Tour
+          {effectivePrepState === "error" ? (
+            <button
+              type="button"
+              className={styles.primaryLinkCta}
+              onClick={() => void runPreparation()}
+            >
+              Retry Recommendation Preparation
+            </button>
+          ) : null}
+
+          {prepState === "ready" ? (
+            <Link
+              href={ROUTES.RECOMMENDATIONS_P1}
+              className={styles.primaryLinkCta}
+            >
+              Start with Daily Routine (P1) →
+            </Link>
+          ) : null}
+
+          <Link href="/onboarding/review" className={styles.secondaryLinkCta}>
+            ← Back to Review
           </Link>
         </div>
       </div>

@@ -6,7 +6,9 @@ import type {
   RecommendationCautionTag,
   RecommendationSeverity,
   RoutineHomeInput,
+  RoutineHouseholdInput,
   RoutineLifestyleInput,
+  RoutineSustainabilityInput,
   SustainabilityCategory,
   SustainabilityContextStatus,
   SustainabilityEmissionFactorReference,
@@ -28,7 +30,7 @@ export const WRI_INDIA_ROAD_FACTORS_URL =
 export const INDIA_GHGP_RAIL_FACTORS_URL =
   "https://indiaghgp.org/sites/default/files/Rail%20Transport%20Emission.pdf";
 
-const MAX_SUSTAINABILITY_RECOMMENDATIONS = 5;
+const MAX_SUSTAINABILITY_RECOMMENDATIONS = 6;
 const DEFAULT_CARPOOL_OCCUPANTS = 2;
 
 export interface EmissionFactorEntry {
@@ -276,10 +278,7 @@ export function calculateTransportImpactEstimate(
     );
   }
 
-  if (
-    LOW_EMISSION_MODES.has(params.commuteMode) ||
-    params.workModality === "Remote / Home"
-  ) {
+  if (LOW_EMISSION_MODES.has(params.commuteMode) || params.workModality === "Remote / Home") {
     return buildEmptyImpactEstimate(
       "already_low_emission",
       "Your confirmed routine already avoids solo personal-vehicle commuting; qualitative trip-consolidation and eco habits apply (zero active-travel claims are operational only, not full lifecycle).",
@@ -430,12 +429,40 @@ export function calculateTransportImpactEstimate(
 function addPublicTransportRules(
   ctx: AssembledRoutineContext,
   routine: RoutineLifestyleInput | undefined,
+  sust: RoutineSustainabilityInput | undefined,
   basis: string,
   cautionTag: RecommendationCautionTag | undefined,
   out: SustainabilityRecommendation[]
 ): void {
   const mode = routine?.commuteMode;
   const highBurden = isHighBurdenTier(ctx.severityTier);
+  const transitUnavailable = routine?.publicTransitAccess === "Unavailable";
+  const nearbyTransit =
+    sust?.communityResources?.includes("Nearby Metro / bus stop") ||
+    routine?.publicTransitAccess === "Available";
+  const willingTransit = sust?.willingAlternatives?.includes(
+    "Public Transport (Metro / Bus)"
+  );
+  const budgetGoal =
+    sust?.practicalConstraints?.includes("Budget-conscious options preferred") ||
+    sust?.sustainabilityGoals?.includes("Cut monthly fuel & cab spend");
+
+  if (transitUnavailable) {
+    out.push({
+      id: "p3-public-transit-limited",
+      ruleId: "p3-transit-constraint-respected",
+      category: "public_transport",
+      severity: "info",
+      priorityScore: 58,
+      title: "Focus on carpool and trip batching where direct transit is missing",
+      guidance:
+        "Since nearby public transit was marked unavailable, skip switching directly to buses or rail and focus on fewer combined vehicle loops or shared neighborhood rides.",
+      rationale: `Confirmed constraint: Public transit unavailable · ${basis}`,
+      ...(cautionTag ? { cautionTag } : {}),
+      dedupeKey: "p3:public-transport",
+    });
+    return;
+  }
 
   if (mode === "Private Car / Cab" || mode === "Two-Wheeler / Scooter") {
     out.push({
@@ -443,12 +470,12 @@ function addPublicTransportRules(
       ruleId: "p3-transit-from-motorized",
       category: "public_transport",
       severity: "high",
-      priorityScore: 90,
+      priorityScore: nearbyTransit || willingTransit ? 94 : 90,
       title: "Switch regular vehicle trips to Metro or public bus where practical",
       guidance: highBurden
-        ? `When feasible alongside your ${mode} commute, enclosed Metro rail or AC public buses reduce per-person vehicle trips and roadside dust exposure.`
-        : `Replacing solo ${mode} trips with Metro rail or city bus service reduces per-passenger fuel combustion and road congestion.`,
-      rationale: `Confirmed commute mode: ${mode} · ${basis}`,
+        ? `When feasible alongside your ${mode} travel${nearbyTransit ? " via your nearby transit stop" : ""}, enclosed Metro rail or AC buses reduce per-person vehicle emissions and roadside dust exposure.${budgetGoal ? " It also supports your goal to lower monthly fuel spend." : ""}`
+        : `Replacing solo ${mode} trips${nearbyTransit ? " using your nearby bus or Metro link" : ""} reduces per-passenger fuel combustion and road congestion.${budgetGoal ? " Moving regular trips to transit also trims monthly travel costs." : ""}`,
+      rationale: `Confirmed mode: ${mode}${nearbyTransit ? " · Nearby transit noted" : ""} · ${basis}`,
       ...(cautionTag ? { cautionTag } : {}),
       dedupeKey: "p3:public-transport",
     });
@@ -491,25 +518,45 @@ function addPublicTransportRules(
 function addCarpoolRules(
   ctx: AssembledRoutineContext,
   routine: RoutineLifestyleInput | undefined,
+  household: RoutineHouseholdInput | undefined,
+  sust: RoutineSustainabilityInput | undefined,
   basis: string,
   cautionTag: RecommendationCautionTag | undefined,
   out: SustainabilityRecommendation[]
 ): void {
   const mode = routine?.commuteMode;
   const highBurden = isHighBurdenTier(ctx.severityTier);
+  const carpoolGroup =
+    sust?.communityResources?.includes("Neighborhood carpool group") ||
+    routine?.carpoolAccess === "Available";
+  const hasChildren = (household?.childrenCount ?? 0) > 0;
 
-  if (mode === "Private Car / Cab") {
+  if (routine?.carpoolAccess === "Unavailable") {
+    return;
+  }
+
+  if (
+    routine?.vehicleOwnership === "No personal vehicle" &&
+    routine?.carpoolAccess !== "Available" &&
+    (routine?.publicTransitAccess === "Available" || routine?.workModality === "Remote / Home")
+  ) {
+    return;
+  }
+
+  if (mode === "Private Car / Cab" || carpoolGroup) {
     out.push({
       id: "p3-carpool-car",
       ruleId: "p3-carpool-private-car",
       category: "carpool",
       severity: "moderate",
-      priorityScore: 84,
-      title: "Share rides through workplace or neighborhood carpooling",
+      priorityScore: carpoolGroup || hasChildren ? 88 : 84,
+      title: hasChildren
+        ? "Coordinate family or school-run carpools on overlapping corridors"
+        : "Share rides through workplace or neighborhood carpooling",
       guidance: highBurden
-        ? "When transit stops are inconvenient, sharing your car ride cuts per-person vehicle emissions while keeping cabin windows closed during elevated haze."
-        : "Sharing regular office or corridor trips with coworkers lowers per-person vehicle tailpipe emissions without adding separate road journeys.",
-      rationale: `Confirmed commute mode: Private Car / Cab · ${basis}`,
+        ? `Sharing a closed-cabin carpool${hasChildren ? " for family school or activity runs" : " via a shared group"} cuts per-person tailpipe emissions without adding open roadside exposure during haze.`
+        : `Sharing regular trips${hasChildren ? " such as neighborhood school runs" : ""} lowers per-person vehicle emissions and monthly fuel spend cleanly.`,
+      rationale: `${mode ? `Confirmed mode: ${mode}` : "Confirmed shared-ride interest"}${hasChildren ? " · Household children trips" : ""} · ${basis}`,
       ...(cautionTag ? { cautionTag } : {}),
       dedupeKey: "p3:carpool",
     });
@@ -534,31 +581,50 @@ function addCarpoolRules(
 function addTripConsolidationRules(
   ctx: AssembledRoutineContext,
   routine: RoutineLifestyleInput | undefined,
+  sust: RoutineSustainabilityInput | undefined,
   basis: string,
   cautionTag: RecommendationCautionTag | undefined,
   out: SustainabilityRecommendation[]
 ): void {
   const modality = routine?.workModality;
   const highBurden = isHighBurdenTier(ctx.severityTier);
+  const singleDeliveries =
+    sust?.shoppingPreference === "Frequent single-item deliveries";
+  const carryingCargo = sust?.practicalConstraints?.includes(
+    "Carrying groceries or family passengers"
+  );
+  const depNote = routine?.departureWindow
+    ? " Align consolidated errand loops right alongside your planned departure window."
+    : "";
 
-  const guidanceText =
-    modality === "Remote / Home" || modality === "Hybrid"
-      ? "Batch groceries, pharmacy stops, and household pickups into one consolidated loop on planned travel days instead of running multiple cold-start trips."
-      : highBurden
-        ? "Combine errands onto your existing commute route rather than scheduling extra mid-day or evening road trips—reducing both vehicle emissions and outdoor exposure time."
-        : "Link errands along a single loop before returning home to eliminate separate short motor trips and traffic idling.";
+  const guidanceText = singleDeliveries
+    ? `Shift frequent single-item orders to consolidated scheduled deliveries and batch groceries or pharmacy stops into one loop rather than launching extra short motor trips.${depNote}`
+    : carryingCargo
+      ? `When carrying groceries or family members makes walking impractical, combine weekly market stops into one planned single loop to eliminate multiple cold starts.${depNote}`
+      : modality === "Remote / Home" || modality === "Hybrid"
+        ? `Batch groceries, pharmacy stops, and household pickups into one consolidated loop on planned outing days instead of running separate short drives.${depNote}`
+        : highBurden
+          ? "Combine errands onto your existing commute route rather than scheduling extra mid-day or evening road trips—reducing both vehicle emissions and outdoor exposure time."
+          : "Link errands along a single loop before returning home to eliminate separate short motor trips and traffic idling.";
+
+  const settingLabel =
+    routine?.lifestyleCategory && routine.lifestyleCategory !== "Office worker"
+      ? routine.lifestyleCategory
+      : modality;
 
   out.push({
     id: "p3-trip-consolidation",
     ruleId: "p3-trip-batching",
     category: "trip_consolidation",
-    severity: highBurden ? "high" : "moderate",
-    priorityScore: highBurden ? 82 : 78,
-    title: "Consolidate household errands into fewer planned trips",
+    severity: highBurden || singleDeliveries ? "high" : "moderate",
+    priorityScore: highBurden || singleDeliveries ? 86 : 78,
+    title: singleDeliveries
+      ? "Consolidate household errands and single-item deliveries"
+      : "Consolidate household errands into fewer planned trips",
     guidance: guidanceText,
-    rationale: modality
-      ? `Confirmed work setting: ${modality} · ${basis}`
-      : basis,
+    rationale: `${settingLabel ? `Confirmed setting: ${settingLabel}` : "Routine errands & shopping"}${
+      singleDeliveries ? " · Frequent deliveries noted" : ""
+    } · ${basis}`,
     ...(cautionTag ? { cautionTag } : {}),
     dedupeKey: "p3:trip-consolidation",
   });
@@ -567,6 +633,7 @@ function addTripConsolidationRules(
 function addSustainableHomeRules(
   ctx: AssembledRoutineContext,
   home: RoutineHomeInput | undefined,
+  sust: RoutineSustainabilityInput | undefined,
   basis: string,
   cautionTag: RecommendationCautionTag | undefined,
   out: SustainabilityRecommendation[]
@@ -575,6 +642,32 @@ function addSustainableHomeRules(
   const safeOutdoorEco = isSafeOutdoorEcoTier(ctx.severityTier);
   const purifierActive =
     home?.purifierStatus === "Yes, active" || home?.hasAirPurifier === true;
+  const highAcLoad =
+    sust?.energyUsageHabit === "High daytime AC / purifier load" ||
+    sust?.sustainabilityGoals?.includes("Save home electricity");
+  const minimalRecycling =
+    sust?.wasteAndRecyclingHabit === "Minimal recycling today" ||
+    sust?.communityResources?.includes("Society recycling / e-waste bin") ||
+    sust?.sustainabilityGoals?.includes("Reduce plastic & delivery packaging");
+
+  if (minimalRecycling) {
+    out.push({
+      id: "p3-home-waste-segregation",
+      ruleId: "p3-home-waste-recycling",
+      category: "sustainable_home",
+      severity: "moderate",
+      priorityScore: 77,
+      title: "Set up wet/dry waste segregation and bulk-refill storage at home",
+      guidance: sust?.communityResources?.includes(
+        "Society recycling / e-waste bin"
+      )
+        ? "Separate dry recyclables and e-waste cleanly for your apartment/society collection bin, and switch staples to larger refill packs to cut single-use packaging."
+        : "Separate kitchen wet scraps from clean dry paper, glass, and plastic recyclables and keep reusable cloth bags ready by the door.",
+      rationale: `Confirmed waste/packaging context · ${basis}`,
+      ...(cautionTag ? { cautionTag } : {}),
+      dedupeKey: "p3:sustainable-waste",
+    });
+  }
 
   if (highBurden && purifierActive) {
     out.push({
@@ -582,10 +675,10 @@ function addSustainableHomeRules(
       ruleId: "p3-home-purifier-efficiency-safe",
       category: "sustainable_home",
       severity: "moderate",
-      priorityScore: 72,
-      title: "Keep air-quality protection first; focus purifier energy efficiency on room sealing",
+      priorityScore: highAcLoad ? 78 : 72,
+      title: "Keep air-quality protection first; focus energy efficiency on room sealing & idle plugs",
       guidance:
-        "Keep active air purifiers running for indoor protection during high pollution; instead avoid wasted capacity by keeping unused interior room doors closed.",
+        "Keep active air purifiers running for indoor protection during high pollution; instead save electricity cleanly by closing doors to unoccupied rooms and switching off idle standby plugs.",
       rationale: `Confirmed purifier active · Safety overrides energy trimming during elevated AQI · ${basis}`,
       ...(cautionTag ? { cautionTag } : {}),
       dedupeKey: "p3:sustainable-home",
@@ -616,12 +709,12 @@ function addSustainableHomeRules(
     ruleId: "p3-home-eco-habits",
     category: "sustainable_home",
     severity: "info",
-    priorityScore: 62,
+    priorityScore: highAcLoad ? 70 : 62,
     title: "Pair clean-air habits with low-waste home energy use",
     guidance: highBurden
-      ? "Prioritize air-quality safety indoors while switching off idle standby appliances and unneeded lighting in unoccupied rooms."
+      ? "Prioritize air-quality safety indoors while switching off idle standby appliances, geysers, and unneeded lighting in unoccupied rooms."
       : "Maximize natural daylight, switch off idle standby loads, and avoid unnecessary smoke-producing candles or incense indoors.",
-    rationale: basis,
+    rationale: `${highAcLoad ? "Confirmed electricity goal · " : ""}${basis}`,
     ...(cautionTag ? { cautionTag } : {}),
     dedupeKey: "p3:sustainable-home",
   });
@@ -630,6 +723,7 @@ function addSustainableHomeRules(
 function addLifestyleRules(
   ctx: AssembledRoutineContext,
   routine: RoutineLifestyleInput | undefined,
+  sust: RoutineSustainabilityInput | undefined,
   basis: string,
   cautionTag: RecommendationCautionTag | undefined,
   out: SustainabilityRecommendation[]
@@ -637,8 +731,12 @@ function addLifestyleRules(
   const safeOutdoorEco = isSafeOutdoorEcoTier(ctx.severityTier);
   const hasSensitivity = Object.values(ctx.sensitiveGroupFlags).some(Boolean);
   const mode = routine?.commuteMode;
+  const constraints = sust?.practicalConstraints ?? [];
+  const activeBlockedByConstraint =
+    constraints.includes("No safe footpath or cycle lane") ||
+    constraints.includes("Carrying groceries or family passengers");
 
-  if (safeOutdoorEco && !hasSensitivity) {
+  if (safeOutdoorEco && !hasSensitivity && !activeBlockedByConstraint) {
     out.push({
       id: "p3-lifestyle-active-errands",
       ruleId: "p3-lifestyle-walk-cycle-short-errands",
@@ -654,22 +752,38 @@ function addLifestyleRules(
       ...(cautionTag ? { cautionTag } : {}),
       dedupeKey: "p3:lifestyle",
     });
-    return;
+  } else {
+    out.push({
+      id: "p3-lifestyle-low-waste-errands",
+      ruleId: "p3-lifestyle-reusable-low-trip",
+      category: "lifestyle",
+      severity: "info",
+      priorityScore: 60,
+      title: "Adopt low-waste habits and bundle essential deliveries",
+      guidance:
+        "Keep reusable bottles, containers, and cloth bags ready for essential trips, and group online deliveries cleanly to cut extra courier trips and packaging.",
+      rationale: activeBlockedByConstraint
+        ? `Respects confirmed mobility/errand constraints · ${basis}`
+        : basis,
+      ...(cautionTag ? { cautionTag } : {}),
+      dedupeKey: "p3:lifestyle",
+    });
   }
 
-  out.push({
-    id: "p3-lifestyle-low-waste-errands",
-    ruleId: "p3-lifestyle-reusable-low-trip",
-    category: "lifestyle",
-    severity: "info",
-    priorityScore: 60,
-    title: "Adopt low-waste habits and bundle essential deliveries",
-    guidance:
-      "Keep reusable bottles, containers, and cloth bags ready for essential trips, and group online deliveries cleanly to cut extra courier trips and packaging.",
-    rationale: basis,
-    ...(cautionTag ? { cautionTag } : {}),
-    dedupeKey: "p3:lifestyle",
-  });
+  if (sust?.sustainabilityCustomNotes) {
+    out.push({
+      id: "p3-lifestyle-custom-goal",
+      ruleId: "p3-sustainability-user-note",
+      category: "lifestyle",
+      severity: "info",
+      priorityScore: 79,
+      title: "Sustainable actions aligned to your stated goals and constraints",
+      guidance: `Keep your practical steps grounded in zero-cost, high-impact shifts that respect your context: "${sust.sustainabilityCustomNotes.slice(0, 140)}".`,
+      rationale: `Your sustainability note · ${basis}`,
+      ...(cautionTag ? { cautionTag } : {}),
+      dedupeKey: "p3:custom-note",
+    });
+  }
 }
 
 function compareSustainabilityRecommendations(
@@ -708,10 +822,14 @@ export function deduplicateAndRankSustainabilityRecommendations(
 
 function collectConfirmedInputs(
   routine: RoutineLifestyleInput | undefined,
-  home: RoutineHomeInput | undefined
+  home: RoutineHomeInput | undefined,
+  sust: RoutineSustainabilityInput | undefined
 ): string[] {
   const inputs: string[] = [];
   if (routine?.commuteMode) inputs.push(`commuteMode:${routine.commuteMode}`);
+  if (routine?.departureWindow) {
+    inputs.push(`departureWindow:${routine.departureWindow}`);
+  }
   if (routine?.workModality) inputs.push(`workModality:${routine.workModality}`);
   if (routine?.outdoorHabit) inputs.push(`outdoorHabit:${routine.outdoorHabit}`);
   if (home?.homeType) inputs.push(`homeType:${home.homeType}`);
@@ -719,6 +837,24 @@ function collectConfirmedInputs(
     inputs.push(`ventilationPreference:${home.ventilationPreference}`);
   }
   if (home?.purifierStatus) inputs.push(`purifierStatus:${home.purifierStatus}`);
+  if (sust?.willingAlternatives?.length) {
+    inputs.push(`willingAlternatives:${sust.willingAlternatives.length}`);
+  }
+  if (sust?.wasteAndRecyclingHabit) {
+    inputs.push(`wasteHabit:${sust.wasteAndRecyclingHabit}`);
+  }
+  if (sust?.energyUsageHabit) {
+    inputs.push(`energyHabit:${sust.energyUsageHabit}`);
+  }
+  if (sust?.shoppingPreference) {
+    inputs.push(`shopping:${sust.shoppingPreference}`);
+  }
+  if (sust?.sustainabilityGoals?.length) {
+    inputs.push(`goals:${sust.sustainabilityGoals.length}`);
+  }
+  if (sust?.sustainabilityCustomNotes) {
+    inputs.push("sustainabilityCustomNotes:provided");
+  }
   return inputs;
 }
 
@@ -767,18 +903,24 @@ export function buildSustainabilityGuidance(
   const home = ctx.profile.skippedSteps.includes("home")
     ? undefined
     : ctx.profile.home;
+  const household = ctx.profile.skippedSteps.includes("household")
+    ? undefined
+    : ctx.profile.household;
+  const sust = ctx.profile.skippedSteps.includes("routine")
+    ? undefined
+    : ctx.profile.sustainability;
 
-  const confirmedInputs = collectConfirmedInputs(routine, home);
+  const confirmedInputs = collectConfirmedInputs(routine, home, sust);
   const contextStatus = resolveContextStatus(ctx, confirmedInputs);
   const basis = buildOutdoorContextBasis(ctx);
   const cautionTag = resolveCautionTag(ctx);
 
   const candidates: SustainabilityRecommendation[] = [];
-  addPublicTransportRules(ctx, routine, basis, cautionTag, candidates);
-  addCarpoolRules(ctx, routine, basis, cautionTag, candidates);
-  addTripConsolidationRules(ctx, routine, basis, cautionTag, candidates);
-  addSustainableHomeRules(ctx, home, basis, cautionTag, candidates);
-  addLifestyleRules(ctx, routine, basis, cautionTag, candidates);
+  addPublicTransportRules(ctx, routine, sust, basis, cautionTag, candidates);
+  addCarpoolRules(ctx, routine, household, sust, basis, cautionTag, candidates);
+  addTripConsolidationRules(ctx, routine, sust, basis, cautionTag, candidates);
+  addSustainableHomeRules(ctx, home, sust, basis, cautionTag, candidates);
+  addLifestyleRules(ctx, routine, sust, basis, cautionTag, candidates);
 
   const recommendations =
     deduplicateAndRankSustainabilityRecommendations(candidates);
@@ -787,9 +929,13 @@ export function buildSustainabilityGuidance(
     commuteMode: routine?.commuteMode,
     workModality: routine?.workModality,
     skippedRoutine: ctx.profile.skippedSteps.includes("routine"),
-    commuteDistanceKm: ctx.sustainabilityInput?.commuteDistanceKm,
-    isRoundTrip: ctx.sustainabilityInput?.isRoundTrip,
-    carpoolOccupants: ctx.sustainabilityInput?.carpoolOccupants,
+    commuteDistanceKm:
+      ctx.sustainabilityInput?.commuteDistanceKm ?? routine?.oneWayDistanceKm,
+    isRoundTrip:
+      ctx.sustainabilityInput?.isRoundTrip ?? routine?.isRoundTrip,
+    carpoolOccupants:
+      ctx.sustainabilityInput?.carpoolOccupants ??
+      routine?.plannedCarpoolOccupants,
   });
 
   return {

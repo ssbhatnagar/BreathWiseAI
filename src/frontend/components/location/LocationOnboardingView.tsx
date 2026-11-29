@@ -276,7 +276,7 @@ function renderOutdoorAqiBody(params: {
 
       {data.pollutants.length > 0 && (
         <div className={styles.pollutantGrid}>
-          {data.pollutants.map((reading) => {
+          {data.pollutants.map((reading, idx) => {
             const { valueText, rangeText } = formatPollutantCard(reading);
             const isVerifiedSubIndex =
               reading.valueSemantic === "unverified_provider_snapshot" &&
@@ -286,7 +286,10 @@ function renderOutdoorAqiBody(params: {
             const supplementary = reading.supplementaryConcentration;
 
             return (
-              <div key={reading.pollutantId} className={styles.pollutantTile}>
+              <div
+                key={`${reading.pollutantId}-${reading.source ?? idx}`}
+                className={styles.pollutantTile}
+              >
                 <span className={styles.pollutantLabel}>{reading.pollutantId}</span>
                 <div className={styles.pollutantValueRow}>
                   <span className={styles.pollutantValue}>{valueText}</span>
@@ -805,7 +808,7 @@ export function LocationOnboardingView({
 
                     return (
                       <li
-                        key={candidate.eLoc}
+                        key={candidate.eLoc || `cand-${index}`}
                         id={`city-option-${candidate.eLoc}`}
                         role="option"
                         aria-selected={isHighlighted}

@@ -409,3 +409,95 @@
   padding-top: 0.35rem;
   border-top: 1px solid rgba(186, 202, 197, 0.14);
 }
+
+.legendRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.25rem;
+}
+
+.legendChip {
+  font-size: 0.74rem;
+  line-height: 1.3;
+  padding: 0.28rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(15, 29, 34, 0.75);
+  border: 1px solid rgba(186, 202, 197, 0.2);
+  color: var(--color-on-surface-variant, #b6c2bf);
+}
+
+.notesGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+
+.noteCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 0.85rem;
+  background: rgba(46, 229, 200, 0.06);
+  border: 1px solid rgba(46, 229, 200, 0.22);
+}
+
+.opportunityGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+
+.unifiedActionList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.actionDetailList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--color-on-surface-variant, #b6c2bf);
+}
+
+.actionStatusRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+}
+
+.statusChoiceBtn {
+  min-height: 44px;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgba(186, 202, 197, 0.28);
+  background: rgba(15, 29, 34, 0.85);
+  color: var(--color-on-surface, #dde4e3);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.statusChoiceBtnActive {
+  border-color: rgba(46, 229, 200, 0.72);
+  background: rgba(46, 229, 200, 0.2);
+  color: #ffffff;
+}
+
+.gapCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.85rem;
+  background: rgba(247, 197, 107, 0.08);
+  border: 1px solid rgba(247, 197, 107, 0.26);
+}

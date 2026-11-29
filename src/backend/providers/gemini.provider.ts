@@ -2,14 +2,15 @@ import { getGeminiApiKey, getGeminiModel } from "@/backend/validators/env";
 
 export const GEMINI_API_BASE_URL =
   "https://generativelanguage.googleapis.com/v1beta/models";
-export const DEFAULT_GEMINI_TIMEOUT_MS = 6500;
-export const MAX_GEMINI_OUTPUT_TOKENS = 700;
+export const DEFAULT_GEMINI_TIMEOUT_MS = 14000;
+export const MAX_GEMINI_OUTPUT_TOKENS = 2400;
 export const GEMINI_TEMPERATURE = 0.2;
 
 export interface GeminiGuidanceRequest {
   systemInstruction: string;
   userPrompt: string;
-  responseJsonSchema: Record<string, unknown>;
+  responseJsonSchema?: Record<string, unknown>;
+  maxOutputTokens?: number;
   envSource?: Record<string, string | undefined>;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
@@ -43,16 +44,28 @@ interface GeminiApiResponseShape {
   }>;
 }
 
+function stripJsonFences(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.startsWith("```")) {
+    return trimmed
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "")
+      .trim();
+  }
+  return trimmed;
+}
+
 function extractCandidateText(payload: GeminiApiResponseShape): string | null {
   const parts = payload?.candidates?.[0]?.content?.parts;
   if (!Array.isArray(parts) || parts.length === 0) {
     return null;
   }
 
-  const combined = parts
-    .map((part) => (typeof part?.text === "string" ? part.text : ""))
-    .join("")
-    .trim();
+  const combined = stripJsonFences(
+    parts
+      .map((part) => (typeof part?.text === "string" ? part.text : ""))
+      .join("")
+  );
 
   return combined.length > 0 ? combined : null;
 }
@@ -60,6 +73,7 @@ function extractCandidateText(payload: GeminiApiResponseShape): string | null {
 /**
  * Calls the Google Gemini REST API strictly server-side using x-goog-api-key,
  * structured JSON output configuration, bounded token limits, and timeout abort handling.
+ * Retries cleanly without responseJsonSchema on 400 schema rejection while keeping JSON MIME type.
  * Never exposes or logs credentials.
  */
 export async function requestGeminiStructuredGuidance(
@@ -77,6 +91,7 @@ export async function requestGeminiStructuredGuidance(
   const model = getGeminiModel(params.envSource);
   const fetchFn = params.fetchImpl ?? globalThis.fetch;
   const timeoutMs = params.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const maxOutputTokens = params.maxOutputTokens ?? MAX_GEMINI_OUTPUT_TOKENS;
 
   const controller = new AbortController();
   let didTimeout = false;
@@ -87,8 +102,17 @@ export async function requestGeminiStructuredGuidance(
 
   const endpoint = `${GEMINI_API_BASE_URL}/${encodeURIComponent(model)}:generateContent`;
 
-  try {
-    const response = await fetchFn(endpoint, {
+  const sendAttempt = async (includeSchema: boolean) => {
+    const generationConfig: Record<string, unknown> = {
+      temperature: GEMINI_TEMPERATURE,
+      maxOutputTokens,
+      responseMimeType: "application/json",
+      ...(includeSchema && params.responseJsonSchema
+        ? { responseJsonSchema: params.responseJsonSchema }
+        : {}),
+    };
+
+    return fetchFn(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -104,15 +128,18 @@ export async function requestGeminiStructuredGuidance(
             parts: [{ text: params.userPrompt }],
           },
         ],
-        generationConfig: {
-          temperature: GEMINI_TEMPERATURE,
-          maxOutputTokens: MAX_GEMINI_OUTPUT_TOKENS,
-          responseMimeType: "application/json",
-          responseJsonSchema: params.responseJsonSchema,
-        },
+        generationConfig,
       }),
       signal: controller.signal,
     });
+  };
+
+  try {
+    let response = await sendAttempt(Boolean(params.responseJsonSchema));
+
+    if (!response.ok && response.status === 400 && params.responseJsonSchema) {
+      response = await sendAttempt(false);
+    }
 
     if (!response.ok) {
       return {

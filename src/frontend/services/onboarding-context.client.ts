@@ -1,50 +1,139 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import {
+  appStore,
+  clearPersistedAndReset,
+  DROP_RECOMMENDATION_ITEM,
+  finalPlanEditsSlice,
+  finalPlanSlice,
+  homeSlice,
+  householdSlice,
+  lifestyleSlice,
+  locationSlice,
+  recommendationSelectionSlice,
+  RESET_ALL_MVP_STATE,
+  selectDerivedHouseholdSummary,
+  SET_COORDINATED_BUNDLE,
+  type OnboardingLocationOrigin,
+  type OnboardingVisualLocation,
+  type RootState,
+} from "@/frontend/store";
 import type { AirQualityResponse } from "@/shared/types/api";
 import type { UserLocation } from "@/shared/types/location";
 import type {
+  ActivityFrequencyOption,
+  ActivityTimeWindowOption,
+  CleaningHabitOption,
   CommuteModeOption,
+  CommunityResourceOption,
+  CoordinatedPillarBundleResponse,
+  CrossVentilationOption,
+  CurrentSustainableHabitOption,
+  DailyActionStatusValue,
   DepartureWindowOption,
+  EnergyHabitOption,
   FieldProvenance,
   HomeTypeOption,
+  HouseholdMemberInput,
+  HouseholdScheduleFocusOption,
   IndoorEmissionOption,
+  KitchenExhaustOption,
+  LifestyleCategoryOption,
   OnboardingStepKey,
-  OutdoorHabitOption,
+  OptimizedFinalPlanResponse,
+  OutdoorActivityOption,
+  P1MobilityModeOption,
+  PillarKey,
+  PillarRecommendationItem,
+  PracticalConstraintOption,
   PurifierStatusOption,
+  PurifierUsageOption,
+  RegularDestinationInput,
+  ReturnWindowOption,
+  RevisedLifestyleCategory,
   RoutineHomeInput,
   RoutineHouseholdInput,
   RoutineLifestyleInput,
   RoutineProfileInput,
+  RoutineSustainabilityInput,
+  SavedHomePlaceInput,
+  SelectedPillarRecommendationInput,
   SensitivityOption,
+  ShoppingPreferenceOption,
+  SustainabilityGoalOption,
+  SustainabilityWillingnessOption,
+  TransportAccessOption,
+  VehicleFuelOption,
+  VehicleOwnershipOption,
   VentilationPreferenceOption,
+  VentilationTimingOption,
+  WasteRecyclingOption,
   WorkModalityOption,
 } from "@/shared/types/routine";
 
-export type { PurifierStatusOption };
-
-export interface OnboardingVisualLocation {
-  city?: string | null;
-  state?: string | null;
-  country?: string | null;
-}
-
-export type OnboardingLocationOrigin = "gps" | "manual_city_reference";
+export type {
+  OnboardingLocationOrigin,
+  OnboardingVisualLocation,
+  PurifierStatusOption,
+};
 
 export type OnboardingProfileFieldKey =
   | "childrenCount"
   | "seniorsCount"
   | "adultsCount"
   | "sensitivities"
+  | "householdScheduleFocus"
+  | "hasPetsOrAllergens"
+  | "members"
   | "homeType"
+  | "roomsCount"
+  | "hasBalconyOrTerrace"
+  | "crossVentilationSupport"
   | "ventilationPreference"
+  | "kitchenExhaustStatus"
   | "purifierStatus"
   | "hasAirPurifier"
+  | "purifierUsageHabit"
   | "indoorEmissions"
+  | "indoorPlantsPresent"
+  | "cleaningHabit"
+  | "ventilationTimingHabit"
+  | "homeCustomNotes"
   | "commuteMode"
   | "departureWindow"
   | "workModality"
-  | "outdoorHabit";
+  | "outdoorHabit"
+  | "lifestyleCategory"
+  | "lifestyleAssignments"
+  | "primaryMobilityMode"
+  | "secondaryModes"
+  | "alternativeMode"
+  | "vehicleOwnership"
+  | "vehicleFuelType"
+  | "commuteFrequencyDaysPerWeek"
+  | "returnWindow"
+  | "publicTransitAccess"
+  | "carpoolAccess"
+  | "evChargingAccess"
+  | "outdoorActivities"
+  | "activityFrequency"
+  | "activityTimeWindow"
+  | "savedHomeLocation"
+  | "regularDestination"
+  | "oneWayDistanceKm"
+  | "isRoundTrip"
+  | "plannedCarpoolOccupants"
+  | "routineCustomNotes"
+  | "willingAlternatives"
+  | "currentSustainableHabits"
+  | "wasteAndRecyclingHabit"
+  | "energyUsageHabit"
+  | "shoppingPreference"
+  | "communityResources"
+  | "practicalConstraints"
+  | "sustainabilityGoals"
+  | "sustainabilityCustomNotes";
 
 export interface OnboardingUiDraft {
   visualLocation: OnboardingVisualLocation | null;
@@ -52,15 +141,56 @@ export interface OnboardingUiDraft {
   seniorsCount: number;
   adultsCount: number;
   sensitivities: string[];
+  householdScheduleFocus: HouseholdScheduleFocusOption[];
+  hasPetsOrAllergens: boolean | null;
+  householdMembers: HouseholdMemberInput[];
   homeType: string;
+  roomsCount: number | null;
+  hasBalconyOrTerrace: boolean | null;
+  crossVentilationSupport: CrossVentilationOption | null;
   ventilationPreference: string;
+  kitchenExhaustStatus: KitchenExhaustOption | null;
   purifierStatus: PurifierStatusOption;
   hasAirPurifier: boolean;
+  purifierUsageHabit: PurifierUsageOption | null;
   indoorEmissions: string[];
+  indoorPlantsPresent: boolean | null;
+  cleaningHabit: CleaningHabitOption | null;
+  ventilationTimingHabit: VentilationTimingOption | null;
+  homeCustomNotes: string;
   commuteMode: string;
   departureWindow: string;
   workModality: string;
   outdoorHabit: string;
+  lifestyleCategory: LifestyleCategoryOption | null;
+  primaryMobilityMode: P1MobilityModeOption | null;
+  secondaryModes: P1MobilityModeOption[];
+  alternativeMode: P1MobilityModeOption | null;
+  vehicleOwnership: VehicleOwnershipOption | null;
+  vehicleFuelType: VehicleFuelOption | null;
+  commuteFrequencyDaysPerWeek: number | null;
+  returnWindow: ReturnWindowOption | null;
+  publicTransitAccess: TransportAccessOption | null;
+  carpoolAccess: TransportAccessOption | null;
+  evChargingAccess: TransportAccessOption | null;
+  outdoorActivities: OutdoorActivityOption[];
+  activityFrequency: ActivityFrequencyOption | null;
+  activityTimeWindow: ActivityTimeWindowOption | null;
+  savedHomeLocation: SavedHomePlaceInput | null;
+  regularDestination: RegularDestinationInput | null;
+  oneWayDistanceKm: number | null;
+  isRoundTrip: boolean | null;
+  plannedCarpoolOccupants: number | null;
+  routineCustomNotes: string;
+  willingAlternatives: SustainabilityWillingnessOption[];
+  currentSustainableHabits: CurrentSustainableHabitOption[];
+  wasteAndRecyclingHabit: WasteRecyclingOption | null;
+  energyUsageHabit: EnergyHabitOption | null;
+  shoppingPreference: ShoppingPreferenceOption | null;
+  communityResources: CommunityResourceOption[];
+  practicalConstraints: PracticalConstraintOption[];
+  sustainabilityGoals: SustainabilityGoalOption[];
+  sustainabilityCustomNotes: string;
 }
 
 export interface OnboardingSessionSnapshot {
@@ -73,28 +203,79 @@ export interface OnboardingSessionSnapshot {
   confirmedFields: OnboardingProfileFieldKey[];
   fieldProvenance: Partial<Record<OnboardingProfileFieldKey, FieldProvenance>>;
   skippedSteps: OnboardingStepKey[];
+  dailyActionStatuses: Record<string, DailyActionStatusValue>;
+  pillarBundle: CoordinatedPillarBundleResponse | null;
+  pillarBundleSignature: string | null;
+  selectedPillarIds: Record<PillarKey, string[]>;
+  droppedRecommendationKeys: Record<PillarKey, string[]>;
+  finalPlan: OptimizedFinalPlanResponse | null;
+  removedFinalActionIds: string[];
+  finalActionNotes: Record<string, string>;
 }
 
-export const DEFAULT_ONBOARDING_DRAFT: OnboardingUiDraft = Object.freeze({
+const DEFAULT_DRAFT: OnboardingUiDraft = Object.freeze({
   visualLocation: null,
-  childrenCount: 1,
+  childrenCount: 0,
   seniorsCount: 0,
-  adultsCount: 2,
-  sensitivities: ["Asthma / Sensitive Airways"],
+  adultsCount: 0,
+  sensitivities: [],
+  householdScheduleFocus: [],
+  hasPetsOrAllergens: null,
+  householdMembers: [],
   homeType: "Apartment / High-Rise",
+  roomsCount: null,
+  hasBalconyOrTerrace: null,
+  crossVentilationSupport: null,
   ventilationPreference: "Windows usually open",
+  kitchenExhaustStatus: null,
   purifierStatus: "No purifier",
   hasAirPurifier: false,
-  indoorEmissions: ["Gas / Open Flame Cooking"],
+  purifierUsageHabit: null,
+  indoorEmissions: [],
+  indoorPlantsPresent: null,
+  cleaningHabit: null,
+  ventilationTimingHabit: null,
+  homeCustomNotes: "",
   commuteMode: "Private Car / Cab",
   departureWindow: "8:00 – 10:00 AM",
   workModality: "Hybrid",
   outdoorHabit: "Morning / Evening Exercise",
+  lifestyleCategory: null,
+  primaryMobilityMode: null,
+  secondaryModes: [],
+  alternativeMode: null,
+  vehicleOwnership: null,
+  vehicleFuelType: null,
+  commuteFrequencyDaysPerWeek: null,
+  returnWindow: null,
+  publicTransitAccess: null,
+  carpoolAccess: null,
+  evChargingAccess: null,
+  outdoorActivities: [],
+  activityFrequency: null,
+  activityTimeWindow: null,
+  savedHomeLocation: null,
+  regularDestination: null,
+  oneWayDistanceKm: null,
+  isRoundTrip: null,
+  plannedCarpoolOccupants: null,
+  routineCustomNotes: "",
+  willingAlternatives: [],
+  currentSustainableHabits: [],
+  wasteAndRecyclingHabit: null,
+  energyUsageHabit: null,
+  shoppingPreference: null,
+  communityResources: [],
+  practicalConstraints: [],
+  sustainabilityGoals: [],
+  sustainabilityCustomNotes: "",
 });
+
+export const DEFAULT_ONBOARDING_DRAFT = DEFAULT_DRAFT;
 
 export const DEFAULT_ONBOARDING_SESSION: OnboardingSessionSnapshot =
   Object.freeze({
-    draft: DEFAULT_ONBOARDING_DRAFT,
+    draft: DEFAULT_DRAFT,
     selectedLocation: null,
     locationOrigin: null,
     latestAirQuality: null,
@@ -103,403 +284,492 @@ export const DEFAULT_ONBOARDING_SESSION: OnboardingSessionSnapshot =
     confirmedFields: [],
     fieldProvenance: {},
     skippedSteps: [],
+    dailyActionStatuses: {},
+    pillarBundle: null,
+    pillarBundleSignature: null,
+    selectedPillarIds: { p1: [], p2: [], p3: [] },
+    droppedRecommendationKeys: { p1: [], p2: [], p3: [] },
+    finalPlan: null,
+    removedFinalActionIds: [],
+    finalActionNotes: {},
   });
 
-const STEP_FIELDS: Readonly<
-  Record<Exclude<OnboardingStepKey, "location">, readonly OnboardingProfileFieldKey[]>
-> = {
-  household: ["childrenCount", "seniorsCount", "adultsCount", "sensitivities"],
-  home: [
-    "homeType",
-    "ventilationPreference",
-    "purifierStatus",
-    "hasAirPurifier",
-    "indoorEmissions",
-  ],
-  routine: ["commuteMode", "departureWindow", "workModality", "outdoorHabit"],
-};
-
-const FIELD_TO_STEP: Readonly<
-  Record<OnboardingProfileFieldKey, Exclude<OnboardingStepKey, "location">>
-> = {
-  childrenCount: "household",
-  seniorsCount: "household",
-  adultsCount: "household",
-  sensitivities: "household",
-  homeType: "home",
-  ventilationPreference: "home",
-  purifierStatus: "home",
-  hasAirPurifier: "home",
-  indoorEmissions: "home",
-  commuteMode: "routine",
-  departureWindow: "routine",
-  workModality: "routine",
-  outdoorHabit: "routine",
-};
-
-const listeners = new Set<() => void>();
-let clientSession: OnboardingSessionSnapshot = DEFAULT_ONBOARDING_SESSION;
-
-function isClientRuntime(): boolean {
-  return typeof window !== "undefined";
+function resolvePrimaryLegacyCategory(
+  categories: readonly RevisedLifestyleCategory[]
+): { category: LifestyleCategoryOption | null; modality: WorkModalityOption } {
+  if (categories.includes("Office Worker")) {
+    return { category: "Office worker", modality: "Office" };
+  }
+  if (categories.includes("Student")) {
+    return { category: "Student", modality: "Office" };
+  }
+  if (categories.includes("Remote Worker")) {
+    return { category: "Remote worker", modality: "Remote / Home" };
+  }
+  if (categories.includes("Homemaker")) {
+    return { category: "Homemaker", modality: "Remote / Home" };
+  }
+  if (categories.includes("Retired")) {
+    return { category: "Retired", modality: "Remote / Home" };
+  }
+  if (categories.includes("Outdoor Activities")) {
+    return { category: "Other", modality: "Remote / Home" };
+  }
+  return { category: null, modality: "Hybrid" };
 }
 
-function emitDraftChange() {
-  for (const listener of listeners) {
-    listener();
-  }
-}
+function projectReduxToSnapshot(state: RootState): OnboardingSessionSnapshot {
+  const derivedHousehold = selectDerivedHouseholdSummary(state);
+  const { category: mappedCategory, modality: mappedModality } =
+    resolvePrimaryLegacyCategory(state.lifestyle.selectedCategories);
 
-function cloneVisualLocation(
-  location: OnboardingVisualLocation | null | undefined
-): OnboardingVisualLocation | null {
-  if (!location) {
-    return null;
+  const skippedSteps: OnboardingStepKey[] = [];
+  if (state.household.skipped) skippedSteps.push("household");
+  if (state.home.skipped) skippedSteps.push("home");
+  if (state.lifestyle.skipped) skippedSteps.push("routine");
+
+  const provenance: Partial<Record<OnboardingProfileFieldKey, FieldProvenance>> =
+    {};
+  if (state.household.members.length > 0 && !state.household.skipped) {
+    provenance.members = "user_modified";
+    provenance.childrenCount = "user_modified";
+    provenance.seniorsCount = "user_modified";
+    provenance.adultsCount = "user_modified";
+    if (derivedHousehold.sensitivities.length > 0) {
+      provenance.sensitivities = "user_modified";
+    }
   }
+  if (state.household.hasPetsOrAllergens !== null && !state.household.skipped) {
+    provenance.hasPetsOrAllergens = "user_modified";
+  }
+
+  for (const field of state.home.modifiedFields) {
+    provenance[field as OnboardingProfileFieldKey] = "user_modified";
+  }
+
+  for (const field of state.lifestyle.modifiedFields) {
+    provenance[field as OnboardingProfileFieldKey] = "user_modified";
+  }
+  if (
+    state.lifestyle.selectedCategories.length > 0 &&
+    !state.lifestyle.skipped
+  ) {
+    provenance.lifestyleCategory = "user_modified";
+    provenance.lifestyleAssignments = "user_modified";
+    provenance.workModality = "user_modified";
+  }
+  if (
+    state.lifestyle.practicalConstraints.length > 0 &&
+    !state.lifestyle.skipped
+  ) {
+    provenance.practicalConstraints = "user_modified";
+  }
+
+  const dailyActionStatuses: Record<string, DailyActionStatusValue> = {};
+  for (const id of state.finalPlanEdits.plannedActionIds ?? []) {
+    dailyActionStatuses[id] = "planned";
+  }
+  for (const id of state.finalPlanEdits.completedActionIds) {
+    dailyActionStatuses[id] = "completed";
+  }
+
   return {
-    city: location.city ?? null,
-    state: location.state ?? null,
-    country: location.country ?? null,
+    draft: {
+      ...DEFAULT_DRAFT,
+      visualLocation: state.location.visualLocation,
+      childrenCount: derivedHousehold.childrenCount,
+      seniorsCount: derivedHousehold.seniorsCount,
+      adultsCount: derivedHousehold.adultsCount,
+      sensitivities: derivedHousehold.sensitivities,
+      hasPetsOrAllergens: state.household.hasPetsOrAllergens,
+      householdMembers: state.household.members,
+      homeType: state.home.homeType,
+      roomsCount: state.home.roomsCount,
+      hasBalconyOrTerrace: state.home.hasBalconyOrTerrace,
+      crossVentilationSupport: state.home.crossVentilationSupport,
+      ventilationPreference: state.home.ventilationPreference,
+      indoorEmissions: state.home.indoorEmissions,
+      cleaningHabit: state.home.cleaningHabit,
+      indoorPlantsPresent: state.home.indoorPlantsPresent,
+      commuteMode: state.lifestyle.commuteMode,
+      departureWindow: state.lifestyle.departureWindow,
+      workModality: mappedModality,
+      lifestyleCategory: mappedCategory,
+      primaryMobilityMode: state.lifestyle.primaryMobilityMode,
+      secondaryModes: state.lifestyle.secondaryModes,
+      commuteFrequencyDaysPerWeek: state.lifestyle.commuteFrequencyDaysPerWeek,
+      returnWindow: state.lifestyle.returnWindow,
+      vehicleOwnership: state.lifestyle.vehicleOwnership,
+      vehicleFuelType: state.lifestyle.vehicleFuelType,
+      publicTransitAccess: state.lifestyle.publicTransitAccess,
+      carpoolAccess: state.lifestyle.carpoolAccess,
+      evChargingAccess: state.lifestyle.evChargingAccess,
+      outdoorActivities: state.lifestyle.outdoorActivities,
+      activityFrequency: state.lifestyle.activityFrequency,
+      activityTimeWindow: state.lifestyle.activityTimeWindow,
+      practicalConstraints: state.lifestyle.practicalConstraints,
+      routineCustomNotes: state.lifestyle.routineCustomNotes,
+    },
+    selectedLocation: state.location.selectedLocation,
+    locationOrigin: state.location.locationOrigin,
+    latestAirQuality: state.location.latestAirQuality,
+    locationConfirmed: state.location.locationConfirmed,
+    touchedFields: Object.keys(provenance) as OnboardingProfileFieldKey[],
+    confirmedFields: Object.keys(provenance) as OnboardingProfileFieldKey[],
+    fieldProvenance: provenance,
+    skippedSteps,
+    dailyActionStatuses,
+    pillarBundle: state.recommendationBundle.pillarBundle,
+    pillarBundleSignature: state.recommendationBundle.bundleFingerprint,
+    selectedPillarIds: state.recommendationSelection.selectedIds,
+    droppedRecommendationKeys: state.recommendationSelection.droppedKeys,
+    finalPlan: state.finalPlan.report,
+    removedFinalActionIds: state.finalPlanEdits.removedActionIds,
+    finalActionNotes: state.finalPlanEdits.actionNotes,
   };
 }
 
-function areVisualLocationsEqual(
-  a: OnboardingVisualLocation | null,
-  b: OnboardingVisualLocation | null
-): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (!a || !b) {
-    return false;
-  }
-  return (
-    (a.city ?? null) === (b.city ?? null) &&
-    (a.state ?? null) === (b.state ?? null) &&
-    (a.country ?? null) === (b.country ?? null)
-  );
-}
+let cachedStoreState: RootState | null = null;
+let cachedSnapshot: OnboardingSessionSnapshot = DEFAULT_ONBOARDING_SESSION;
 
-/**
- * Reads the current temporary in-memory onboarding visual draft on the client,
- * always returning the immutable default snapshot during SSR to guarantee request isolation.
- */
-export function readOnboardingDraft(): OnboardingUiDraft {
-  if (!isClientRuntime()) {
-    return DEFAULT_ONBOARDING_DRAFT;
-  }
-  return clientSession.draft;
-}
-
-/**
- * Reads the full client in-memory onboarding session including location and field provenance.
- */
 export function readOnboardingSession(): OnboardingSessionSnapshot {
-  if (!isClientRuntime()) {
+  if (typeof window === "undefined") {
     return DEFAULT_ONBOARDING_SESSION;
   }
-  return clientSession;
+  const currentState = appStore.getState();
+  if (cachedStoreState !== currentState) {
+    cachedStoreState = currentState;
+    cachedSnapshot = projectReduxToSnapshot(currentState);
+  }
+  return cachedSnapshot;
 }
 
-/**
- * Applies a partial UI draft update purely in client memory, marks modified profile fields
- * as user_modified, and notifies subscribers.
- */
-export function writeOnboardingDraftPatch(
-  patch: Partial<OnboardingUiDraft>
-): OnboardingUiDraft {
-  if (!isClientRuntime()) {
-    return DEFAULT_ONBOARDING_DRAFT;
-  }
+export function readOnboardingDraft(): OnboardingUiDraft {
+  return readOnboardingSession().draft;
+}
 
-  const nextDraft: OnboardingUiDraft = {
-    ...clientSession.draft,
-    ...patch,
-  };
+export function subscribeOnboardingDraft(
+  onStoreChange: () => void
+): () => void {
+  return appStore.subscribe(onStoreChange);
+}
 
-  const touchedSet = new Set<OnboardingProfileFieldKey>(
-    clientSession.touchedFields
+export function useOnboardingSession(): OnboardingSessionSnapshot {
+  return useSyncExternalStore(
+    subscribeOnboardingDraft,
+    readOnboardingSession,
+    () => DEFAULT_ONBOARDING_SESSION
   );
-  const skippedSet = new Set<OnboardingStepKey>(clientSession.skippedSteps);
-  const nextProvenance: Partial<
-    Record<OnboardingProfileFieldKey, FieldProvenance>
-  > = {
-    ...clientSession.fieldProvenance,
-  };
-
-  for (const key of Object.keys(patch) as Array<keyof OnboardingUiDraft>) {
-    if (key === "visualLocation") {
-      continue;
-    }
-    const fieldKey = key as OnboardingProfileFieldKey;
-    touchedSet.add(fieldKey);
-    nextProvenance[fieldKey] = "user_modified";
-    skippedSet.delete(FIELD_TO_STEP[fieldKey]);
-  }
-
-  clientSession = {
-    ...clientSession,
-    draft: nextDraft,
-    touchedFields: Array.from(touchedSet),
-    fieldProvenance: nextProvenance,
-    skippedSteps: Array.from(skippedSet),
-  };
-
-  emitDraftChange();
-  return clientSession.draft;
 }
 
-/**
- * Updates the temporary in-memory visual city metadata carried across client route transitions.
- */
+export function useOnboardingVisualDraft(): OnboardingUiDraft {
+  return useOnboardingSession().draft;
+}
+
 export function writeOnboardingVisualLocation(
   location: OnboardingVisualLocation | null
 ): OnboardingUiDraft {
-  const nextLocation = cloneVisualLocation(location);
-  if (
-    isClientRuntime() &&
-    areVisualLocationsEqual(clientSession.draft.visualLocation, nextLocation)
-  ) {
-    return clientSession.draft;
+  if (typeof window === "undefined") {
+    return readOnboardingDraft();
   }
-  return writeOnboardingDraftPatch({
-    visualLocation: nextLocation,
-  });
+  appStore.dispatch(locationSlice.actions.setVisualLocation(location));
+  return readOnboardingDraft();
 }
 
-function areUserLocationsEqual(
-  a: UserLocation | null,
-  b: UserLocation | null
-): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (!a || !b) {
-    return false;
-  }
-  return (
-    a.source === b.source &&
-    a.granularity === b.granularity &&
-    a.latitude === b.latitude &&
-    a.longitude === b.longitude &&
-    (a.city ?? null) === (b.city ?? null) &&
-    (a.state ?? null) === (b.state ?? null)
-  );
-}
-
-/**
- * Stores the validated active UserLocation, origin, and optional P1-A AQI snapshot in client memory
- * so downstream views (e.g., /daily-plan) can consume them without browser persistence.
- */
 export function writeOnboardingLocationContext(params: {
   location: UserLocation | null;
   origin: OnboardingLocationOrigin | null;
   airQuality?: AirQualityResponse | null;
   confirmed?: boolean;
 }): OnboardingSessionSnapshot {
-  if (!isClientRuntime()) {
-    return DEFAULT_ONBOARDING_SESSION;
+  if (typeof window === "undefined") {
+    return readOnboardingSession();
   }
-
-  const locationChanged = !areUserLocationsEqual(
-    clientSession.selectedLocation,
-    params.location
-  );
-
-  const nextVisual = params.location
-    ? {
-        city: params.location.city ?? null,
-        state: params.location.state ?? null,
-        country: params.location.country ?? null,
-      }
-    : clientSession.draft.visualLocation;
-
-  const skippedSet = new Set<OnboardingStepKey>(clientSession.skippedSteps);
-  if (params.location) {
-    skippedSet.delete("location");
-  }
-
-  clientSession = {
-    ...clientSession,
-    draft: {
-      ...clientSession.draft,
-      visualLocation: nextVisual,
-    },
-    selectedLocation: params.location,
-    locationOrigin: params.origin,
-    latestAirQuality:
-      params.airQuality !== undefined
-        ? params.airQuality
-        : locationChanged
-          ? null
-          : clientSession.latestAirQuality,
-    locationConfirmed:
-      params.confirmed !== undefined
-        ? params.confirmed
-        : locationChanged || !params.location
-          ? false
-          : clientSession.locationConfirmed,
-    skippedSteps: Array.from(skippedSet),
-  };
-
-  emitDraftChange();
-  return clientSession;
+  appStore.dispatch(locationSlice.actions.setLocationContext(params));
+  return readOnboardingSession();
 }
 
-/**
- * Marks a specific onboarding step as explicitly skipped, preventing its fields from being
- * sent as confirmed P1-C facts.
- */
+export function writeOnboardingDraftPatch(
+  patch: Partial<OnboardingUiDraft>
+): OnboardingUiDraft {
+  if (typeof window === "undefined") {
+    return readOnboardingDraft();
+  }
+  if (patch.visualLocation !== undefined) {
+    appStore.dispatch(
+      locationSlice.actions.setVisualLocation(patch.visualLocation)
+    );
+  }
+  const homeKeys = new Set([
+    "homeType",
+    "roomsCount",
+    "hasBalconyOrTerrace",
+    "crossVentilationSupport",
+    "ventilationPreference",
+    "indoorEmissions",
+    "cleaningHabit",
+    "indoorPlantsPresent",
+  ]);
+  const homePatch: Record<string, unknown> = {};
+  const lifestylePatch: Record<string, unknown> = {};
+
+  for (const [key, val] of Object.entries(patch)) {
+    if (key === "visualLocation") continue;
+    if (homeKeys.has(key)) {
+      homePatch[key] = val;
+    } else if (key === "hasPetsOrAllergens") {
+      appStore.dispatch(
+        householdSlice.actions.setHouseholdPets(val as boolean | null)
+      );
+    } else {
+      lifestylePatch[key] = val;
+    }
+  }
+
+  if (Object.keys(homePatch).length > 0) {
+    appStore.dispatch(homeSlice.actions.patchHomeContext(homePatch));
+  }
+  if (Object.keys(lifestylePatch).length > 0) {
+    appStore.dispatch(lifestyleSlice.actions.patchLifestyle(lifestylePatch));
+  }
+
+  return readOnboardingDraft();
+}
+
 export function skipOnboardingStep(
   step: OnboardingStepKey
 ): OnboardingSessionSnapshot {
-  if (!isClientRuntime()) {
-    return DEFAULT_ONBOARDING_SESSION;
+  if (typeof window === "undefined") {
+    return readOnboardingSession();
   }
-
-  const skippedSet = new Set<OnboardingStepKey>(clientSession.skippedSteps);
-  skippedSet.add(step);
-
-  const nextProvenance = { ...clientSession.fieldProvenance };
-  const touchedSet = new Set<OnboardingProfileFieldKey>(
-    clientSession.touchedFields
-  );
-  const confirmedSet = new Set<OnboardingProfileFieldKey>(
-    clientSession.confirmedFields
-  );
-
-  if (step !== "location") {
-    for (const field of STEP_FIELDS[step]) {
-      nextProvenance[field] = "skipped";
-      touchedSet.delete(field);
-      confirmedSet.delete(field);
-    }
+  if (step === "household") {
+    appStore.dispatch(householdSlice.actions.setHouseholdSkipped(true));
+  } else if (step === "home") {
+    appStore.dispatch(homeSlice.actions.setHomeSkipped(true));
+  } else if (step === "routine") {
+    appStore.dispatch(lifestyleSlice.actions.setLifestyleSkipped(true));
   }
-
-  clientSession = {
-    ...clientSession,
-    touchedFields: Array.from(touchedSet),
-    confirmedFields: Array.from(confirmedSet),
-    fieldProvenance: nextProvenance,
-    skippedSteps: Array.from(skippedSet),
-  };
-
-  emitDraftChange();
-  return clientSession;
+  return readOnboardingSession();
 }
 
-/**
- * Records explicit review confirmation ONLY for fields that are already user_modified
- * or user_confirmed. Never promotes untouched defaults to user_confirmed and never
- * clears skipped status on previously skipped steps.
- */
 export function confirmReviewedFields(
-  fields: readonly OnboardingProfileFieldKey[]
+  fields?: readonly OnboardingProfileFieldKey[]
 ): OnboardingSessionSnapshot {
-  if (!isClientRuntime()) {
-    return DEFAULT_ONBOARDING_SESSION;
+  void fields;
+  return readOnboardingSession();
+}
+
+export function resetOnboardingDraft(): OnboardingUiDraft {
+  if (typeof window === "undefined") {
+    return DEFAULT_DRAFT;
   }
-
-  const skippedSet = new Set<OnboardingStepKey>(clientSession.skippedSteps);
-  const confirmedSet = new Set<OnboardingProfileFieldKey>(
-    clientSession.confirmedFields
-  );
-  const nextProvenance = { ...clientSession.fieldProvenance };
-
-  for (const field of fields) {
-    const step = FIELD_TO_STEP[field];
-    if (skippedSet.has(step)) {
-      continue;
-    }
-    const current = nextProvenance[field];
-    if (current === "user_modified" || current === "user_confirmed") {
-      confirmedSet.add(field);
-    } else {
-      nextProvenance[field] = "default_untouched";
-    }
-  }
-
-  clientSession = {
-    ...clientSession,
-    confirmedFields: Array.from(confirmedSet),
-    fieldProvenance: nextProvenance,
-  };
-
-  emitDraftChange();
-  return clientSession;
+  appStore.dispatch(RESET_ALL_MVP_STATE());
+  clearPersistedAndReset();
+  return readOnboardingDraft();
 }
 
 /**
- * Builds a sanitized P1-C profile payload containing ONLY fields genuinely modified or
- * explicitly confirmed by the user, excluding untouched defaults and skipped steps.
+ * Builds the validated server RoutineProfileInput directly from centralized Redux state,
+ * computing counts strictly from individual household members and passing category-member mappings.
  */
-export function buildConfirmedRoutineProfileInput(
-  session: OnboardingSessionSnapshot = readOnboardingSession()
+export function buildConfirmedRoutineProfileInputFromRedux(
+  state: RootState = appStore.getState()
 ): RoutineProfileInput {
-  const skippedSet = new Set<OnboardingStepKey>(session.skippedSteps);
-  const isConfirmed = (
-    field: OnboardingProfileFieldKey,
-    step: Exclude<OnboardingStepKey, "location">
-  ): boolean => {
-    if (skippedSet.has(step)) {
-      return false;
-    }
-    const prov = session.fieldProvenance[field];
-    return prov === "user_modified" || prov === "user_confirmed";
-  };
+  const skippedSteps: OnboardingStepKey[] = [];
+  if (state.household.skipped) skippedSteps.push("household");
+  if (state.home.skipped) skippedSteps.push("home");
+  if (state.lifestyle.skipped) skippedSteps.push("routine");
 
+  const provenance: Partial<Record<string, FieldProvenance>> = {};
   const household: RoutineHouseholdInput = {};
-  if (isConfirmed("childrenCount", "household")) {
-    household.childrenCount = session.draft.childrenCount;
+  const derived = selectDerivedHouseholdSummary(state);
+
+  if (!state.household.skipped && state.household.members.length > 0) {
+    household.members = state.household.members;
+    household.childrenCount = derived.childrenCount;
+    household.seniorsCount = derived.seniorsCount;
+    household.adultsCount = derived.adultsCount;
+    provenance.members = "user_modified";
+    provenance.childrenCount = "user_modified";
+    provenance.seniorsCount = "user_modified";
+    provenance.adultsCount = "user_modified";
+    if (derived.sensitivities.length > 0) {
+      household.sensitivities = derived.sensitivities as SensitivityOption[];
+      provenance.sensitivities = "user_modified";
+    }
   }
-  if (isConfirmed("seniorsCount", "household")) {
-    household.seniorsCount = session.draft.seniorsCount;
-  }
-  if (isConfirmed("adultsCount", "household")) {
-    household.adultsCount = session.draft.adultsCount;
-  }
-  if (isConfirmed("sensitivities", "household")) {
-    household.sensitivities = session.draft.sensitivities as SensitivityOption[];
+  if (!state.household.skipped && state.household.hasPetsOrAllergens !== null) {
+    household.hasPetsOrAllergens = state.household.hasPetsOrAllergens;
+    provenance.hasPetsOrAllergens = "user_modified";
   }
 
   const home: RoutineHomeInput = {};
-  if (isConfirmed("homeType", "home")) {
-    home.homeType = session.draft.homeType as HomeTypeOption;
-  }
-  if (isConfirmed("ventilationPreference", "home")) {
-    home.ventilationPreference = session.draft
-      .ventilationPreference as VentilationPreferenceOption;
-  }
-  if (isConfirmed("purifierStatus", "home")) {
-    home.purifierStatus = session.draft.purifierStatus;
-  }
-  if (isConfirmed("hasAirPurifier", "home")) {
-    home.hasAirPurifier = session.draft.hasAirPurifier;
-  }
-  if (isConfirmed("indoorEmissions", "home")) {
-    home.indoorEmissions = session.draft
-      .indoorEmissions as IndoorEmissionOption[];
+  if (!state.home.skipped) {
+    const homeModified = new Set(state.home.modifiedFields);
+    if (homeModified.has("homeType")) {
+      home.homeType = state.home.homeType as HomeTypeOption;
+      provenance.homeType = "user_modified";
+    }
+    if (homeModified.has("roomsCount") && state.home.roomsCount !== null) {
+      home.roomsCount = state.home.roomsCount;
+      provenance.roomsCount = "user_modified";
+    }
+    if (
+      homeModified.has("hasBalconyOrTerrace") &&
+      state.home.hasBalconyOrTerrace !== null
+    ) {
+      home.hasBalconyOrTerrace = state.home.hasBalconyOrTerrace;
+      provenance.hasBalconyOrTerrace = "user_modified";
+    }
+    if (
+      homeModified.has("crossVentilationSupport") &&
+      state.home.crossVentilationSupport
+    ) {
+      home.crossVentilationSupport = state.home.crossVentilationSupport;
+      provenance.crossVentilationSupport = "user_modified";
+    }
+    if (homeModified.has("ventilationPreference")) {
+      home.ventilationPreference = state.home
+        .ventilationPreference as VentilationPreferenceOption;
+      provenance.ventilationPreference = "user_modified";
+    }
+    if (homeModified.has("indoorEmissions")) {
+      home.indoorEmissions = state.home
+        .indoorEmissions as IndoorEmissionOption[];
+      provenance.indoorEmissions = "user_modified";
+    }
+    if (homeModified.has("cleaningHabit") && state.home.cleaningHabit) {
+      home.cleaningHabit = state.home.cleaningHabit;
+      provenance.cleaningHabit = "user_modified";
+    }
+    if (
+      homeModified.has("indoorPlantsPresent") &&
+      state.home.indoorPlantsPresent !== null
+    ) {
+      home.indoorPlantsPresent = state.home.indoorPlantsPresent;
+      provenance.indoorPlantsPresent = "user_modified";
+    }
   }
 
   const routine: RoutineLifestyleInput = {};
-  if (isConfirmed("commuteMode", "routine")) {
-    routine.commuteMode = session.draft.commuteMode as CommuteModeOption;
-  }
-  if (isConfirmed("departureWindow", "routine")) {
-    routine.departureWindow = session.draft
-      .departureWindow as DepartureWindowOption;
-  }
-  if (isConfirmed("workModality", "routine")) {
-    routine.workModality = session.draft.workModality as WorkModalityOption;
-  }
-  if (isConfirmed("outdoorHabit", "routine")) {
-    routine.outdoorHabit = session.draft.outdoorHabit as OutdoorHabitOption;
-  }
+  const sustainability: RoutineSustainabilityInput = {};
 
-  const filteredProvenance: Partial<Record<string, FieldProvenance>> = {};
-  for (const [key, value] of Object.entries(session.fieldProvenance)) {
-    if (value) {
-      filteredProvenance[key] = value;
+  if (!state.lifestyle.skipped) {
+    const lsModified = new Set(state.lifestyle.modifiedFields);
+    const activeCats = state.lifestyle.selectedCategories;
+    const { category, modality } = resolvePrimaryLegacyCategory(activeCats);
+
+    if (activeCats.length > 0) {
+      routine.lifestyleAssignments = activeCats.map((cat) => ({
+        category: cat,
+        memberIds: state.lifestyle.categoryMemberIds[cat] ?? [],
+      }));
+      provenance.lifestyleAssignments = "user_modified";
+      if (category) {
+        routine.lifestyleCategory = category;
+        provenance.lifestyleCategory = "user_modified";
+      }
+      routine.workModality = modality;
+      provenance.workModality = "user_modified";
+    }
+
+    const hasCommuterRole =
+      activeCats.includes("Office Worker") || activeCats.includes("Student");
+
+    if (hasCommuterRole && lsModified.has("commuteMode")) {
+      routine.commuteMode = state.lifestyle.commuteMode as CommuteModeOption;
+      provenance.commuteMode = "user_modified";
+    }
+    if (
+      hasCommuterRole &&
+      lsModified.has("primaryMobilityMode") &&
+      state.lifestyle.primaryMobilityMode
+    ) {
+      routine.primaryMobilityMode = state.lifestyle.primaryMobilityMode;
+      provenance.primaryMobilityMode = "user_modified";
+    }
+    if (hasCommuterRole && lsModified.has("secondaryModes")) {
+      routine.secondaryModes = state.lifestyle.secondaryModes;
+      provenance.secondaryModes = "user_modified";
+    }
+    if (hasCommuterRole && lsModified.has("departureWindow")) {
+      routine.departureWindow = state.lifestyle
+        .departureWindow as DepartureWindowOption;
+      provenance.departureWindow = "user_modified";
+    }
+    if (
+      hasCommuterRole &&
+      lsModified.has("commuteFrequencyDaysPerWeek") &&
+      state.lifestyle.commuteFrequencyDaysPerWeek !== null
+    ) {
+      routine.commuteFrequencyDaysPerWeek =
+        state.lifestyle.commuteFrequencyDaysPerWeek;
+      provenance.commuteFrequencyDaysPerWeek = "user_modified";
+    }
+    if (hasCommuterRole && lsModified.has("returnWindow") && state.lifestyle.returnWindow) {
+      routine.returnWindow = state.lifestyle.returnWindow;
+      provenance.returnWindow = "user_modified";
+    }
+
+    if (lsModified.has("vehicleOwnership") && state.lifestyle.vehicleOwnership) {
+      routine.vehicleOwnership = state.lifestyle.vehicleOwnership;
+      provenance.vehicleOwnership = "user_modified";
+    }
+    if (
+      state.lifestyle.vehicleOwnership !== "No personal vehicle" &&
+      lsModified.has("vehicleFuelType") &&
+      state.lifestyle.vehicleFuelType
+    ) {
+      routine.vehicleFuelType = state.lifestyle.vehicleFuelType;
+      provenance.vehicleFuelType = "user_modified";
+    }
+    if (
+      lsModified.has("publicTransitAccess") &&
+      state.lifestyle.publicTransitAccess
+    ) {
+      routine.publicTransitAccess = state.lifestyle.publicTransitAccess;
+      provenance.publicTransitAccess = "user_modified";
+    }
+    if (lsModified.has("carpoolAccess") && state.lifestyle.carpoolAccess) {
+      routine.carpoolAccess = state.lifestyle.carpoolAccess;
+      provenance.carpoolAccess = "user_modified";
+    }
+    if (
+      state.lifestyle.vehicleOwnership !== "No personal vehicle" &&
+      lsModified.has("evChargingAccess") &&
+      state.lifestyle.evChargingAccess
+    ) {
+      routine.evChargingAccess = state.lifestyle.evChargingAccess;
+      provenance.evChargingAccess = "user_modified";
+    }
+
+    if (
+      activeCats.includes("Outdoor Activities") &&
+      lsModified.has("outdoorActivities") &&
+      state.lifestyle.outdoorActivities.length > 0
+    ) {
+      routine.outdoorActivities = state.lifestyle.outdoorActivities;
+      provenance.outdoorActivities = "user_modified";
+    }
+    if (
+      activeCats.includes("Outdoor Activities") &&
+      lsModified.has("activityTimeWindow") &&
+      state.lifestyle.activityTimeWindow
+    ) {
+      routine.activityTimeWindow = state.lifestyle.activityTimeWindow;
+      provenance.activityTimeWindow = "user_modified";
+    }
+
+    const trimmedNote = state.lifestyle.routineCustomNotes.trim();
+    if (trimmedNote.length > 0) {
+      routine.routineCustomNotes = trimmedNote;
+      provenance.routineCustomNotes = "user_modified";
+    }
+
+    if (state.lifestyle.practicalConstraints.length > 0) {
+      sustainability.practicalConstraints =
+        state.lifestyle.practicalConstraints;
+      provenance.practicalConstraints = "user_modified";
     }
   }
 
@@ -507,51 +777,141 @@ export function buildConfirmedRoutineProfileInput(
     ...(Object.keys(household).length > 0 ? { household } : {}),
     ...(Object.keys(home).length > 0 ? { home } : {}),
     ...(Object.keys(routine).length > 0 ? { routine } : {}),
-    skippedSteps: [...session.skippedSteps],
-    fieldProvenance: filteredProvenance,
+    ...(Object.keys(sustainability).length > 0 ? { sustainability } : {}),
+    skippedSteps,
+    fieldProvenance: provenance,
   };
 }
 
-/**
- * Resets client in-memory onboarding visual and provenance state back to defaults.
- */
-export function resetOnboardingDraft(): OnboardingUiDraft {
-  if (!isClientRuntime()) {
-    return DEFAULT_ONBOARDING_DRAFT;
+export function buildConfirmedRoutineProfileInput(
+  session?: OnboardingSessionSnapshot
+): RoutineProfileInput {
+  if (typeof window === "undefined" && session === DEFAULT_ONBOARDING_SESSION) {
+    return { skippedSteps: [], fieldProvenance: {} };
   }
-  clientSession = DEFAULT_ONBOARDING_SESSION;
-  emitDraftChange();
-  return clientSession.draft;
+  return buildConfirmedRoutineProfileInputFromRedux(appStore.getState());
 }
 
-/**
- * Subscribes a listener to client in-memory onboarding draft updates.
- */
-export function subscribeOnboardingDraft(onStoreChange: () => void): () => void {
-  listeners.add(onStoreChange);
-  return () => {
-    listeners.delete(onStoreChange);
-  };
+export function computeProfileFingerprintFromRedux(
+  state: RootState = appStore.getState()
+): string {
+  const profile = buildConfirmedRoutineProfileInputFromRedux(state);
+  return JSON.stringify({
+    loc: state.location.selectedLocation
+      ? {
+          lat: state.location.selectedLocation.latitude,
+          lon: state.location.selectedLocation.longitude,
+          city: state.location.selectedLocation.city ?? null,
+        }
+      : null,
+    profile,
+  });
 }
 
-/**
- * React hook reading temporary in-memory onboarding visual preferences and city metadata safely across SSR and hydration.
- */
-export function useOnboardingVisualDraft(): OnboardingUiDraft {
-  return useSyncExternalStore(
-    subscribeOnboardingDraft,
-    readOnboardingDraft,
-    () => DEFAULT_ONBOARDING_DRAFT
+export function computeProfileFingerprint(
+  session?: OnboardingSessionSnapshot
+): string {
+  void session;
+  return computeProfileFingerprintFromRedux(appStore.getState());
+}
+
+export function getSelectedRecommendationsForPillar(
+  session: OnboardingSessionSnapshot,
+  pillar: PillarKey
+): SelectedPillarRecommendationInput[] {
+  const bundle = session.pillarBundle;
+  if (!bundle) return [];
+  const list =
+    pillar === "p1"
+      ? bundle.p1Recommendations
+      : pillar === "p2"
+        ? bundle.p2Recommendations
+        : bundle.p3Recommendations;
+  const selectedSet = new Set(session.selectedPillarIds[pillar]);
+  return list
+    .filter((item) => selectedSet.has(item.id))
+    .map((item) => ({
+      id: item.id,
+      dropKey: item.dropKey,
+      pillar: item.pillar,
+      category: item.category,
+      title: item.title,
+      recommendation: item.recommendation,
+      whyItMatches: item.whyItMatches,
+      nextStep: item.nextStep,
+      ...(item.cautionOrLimit ? { cautionOrLimit: item.cautionOrLimit } : {}),
+    }));
+}
+
+export function storePillarBundle(
+  bundle: CoordinatedPillarBundleResponse,
+  signature: string,
+  regenerateTarget: PillarKey | "all" = "all"
+) {
+  appStore.dispatch(
+    SET_COORDINATED_BUNDLE({
+      bundle,
+      fingerprint: signature,
+      regenerateTarget,
+    })
   );
 }
 
-/**
- * React hook reading the full temporary in-memory onboarding session across SSR and hydration.
- */
-export function useOnboardingSession(): OnboardingSessionSnapshot {
-  return useSyncExternalStore(
-    subscribeOnboardingDraft,
-    readOnboardingSession,
-    () => DEFAULT_ONBOARDING_SESSION
+export function toggleRecommendationSelection(pillar: PillarKey, id: string) {
+  appStore.dispatch(
+    recommendationSelectionSlice.actions.toggleSelectRecommendation({
+      pillar,
+      id,
+    })
+  );
+}
+
+export function dropPillarRecommendation(
+  pillar: PillarKey,
+  item: PillarRecommendationItem
+) {
+  appStore.dispatch(DROP_RECOMMENDATION_ITEM({ pillar, item }));
+}
+
+export function storeFinalPlan(report: OptimizedFinalPlanResponse) {
+  const selectedIds = appStore.getState().recommendationSelection.selectedIds;
+  appStore.dispatch(
+    finalPlanSlice.actions.setFinalPlanReport({
+      report,
+      selectionSignature: JSON.stringify(selectedIds),
+    })
+  );
+  appStore.dispatch(
+    finalPlanEditsSlice.actions.syncOrderFromReport(
+      report.prioritizedActions.map((a) => a.id)
+    )
+  );
+}
+
+export function setDailyActionStatus(
+  actionId: string,
+  status: DailyActionStatusValue | null
+) {
+  if (typeof window === "undefined") {
+    return;
+  }
+  appStore.dispatch(
+    finalPlanEditsSlice.actions.setFinalActionDailyStatus({
+      id: actionId,
+      status,
+    })
+  );
+}
+
+export function removeFinalAction(actionId: string) {
+  appStore.dispatch(finalPlanEditsSlice.actions.removeFinalPlanAction(actionId));
+}
+
+export function updateFinalActionNote(actionId: string, note: string) {
+  appStore.dispatch(
+    finalPlanEditsSlice.actions.updateFinalPlanActionNote({
+      id: actionId,
+      note,
+    })
   );
 }

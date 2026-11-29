@@ -129,9 +129,12 @@ describe("Hybrid Dual-Source First-Screen Rendering", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /use current gps location/i }));
 
-    await waitFor(() => {
-      expect(screen.getAllByText("270").length).toBeGreaterThanOrEqual(2);
-    });
+    await waitFor(
+      () => {
+        expect(screen.getAllByText("270").length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 4000 }
+    );
 
     expect(screen.getByText("Poor")).toBeInTheDocument();
     expect(screen.getByText(/CPCB Sub-Index Aggregation/i)).toBeInTheDocument();

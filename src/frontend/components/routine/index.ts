@@ -15,3 +15,11 @@ export {
   SustainabilitySection,
   type SustainabilitySectionProps,
 } from "./SustainabilitySection";
+export {
+  P1RoutineGuidanceSection,
+  type P1RoutineGuidanceSectionProps,
+} from "./P1RoutineGuidanceSection";
+export {
+  UnifiedActionPlanSection,
+  type UnifiedActionPlanSectionProps,
+} from "./UnifiedActionPlanSection";

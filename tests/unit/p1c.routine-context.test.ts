@@ -121,7 +121,7 @@ describe("P1-C Phase 1: Routine Context Assembler", () => {
     expect(ctx.profileCompleteness).toEqual({
       status: "minimal",
       confirmedDomains: [],
-      missingDomains: ["location", "household", "routine"],
+      missingDomains: ["location", "household", "home", "routine"],
       skippedSteps: [],
     });
   });

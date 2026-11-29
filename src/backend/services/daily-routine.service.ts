@@ -3,7 +3,11 @@ import {
   type AssembleRoutineContextOptions,
   type AssembledRoutineContext,
 } from "@/backend/services/routine-context.service";
+import { buildIndoorGuidance } from "@/backend/services/indoor-guidance.service";
+import { buildP1LowEmissionGuidance } from "@/backend/services/p1-routine.service";
 import { evaluateRoutineRecommendations } from "@/backend/services/routine-rules.service";
+import { buildSustainabilityGuidance } from "@/backend/services/sustainability.service";
+import { buildUnifiedActionPlan } from "@/backend/services/unified-plan.service";
 import type {
   DailyPlanSlot,
   DailyPlanSlotId,
@@ -154,6 +158,18 @@ export function buildDailyRoutinePlanFromContext(
     .filter((item) => !usedIds.has(item.id))
     .slice(0, MAX_CONTEXTUAL_CARDS);
 
+  const p1Guidance = buildP1LowEmissionGuidance(context);
+  const indoorGuidance = buildIndoorGuidance(context);
+  const sustainabilityGuidance = buildSustainabilityGuidance(context);
+  const unifiedPlan = buildUnifiedActionPlan({
+    context,
+    p1Guidance,
+    indoorGuidance,
+    sustainabilityGuidance,
+    slots,
+    contextualRecommendations,
+  });
+
   return {
     engineVersion: "p1c-deterministic-v1",
     generatedAtIso,
@@ -169,6 +185,10 @@ export function buildDailyRoutinePlanFromContext(
       slots,
     },
     contextualRecommendations,
+    unifiedPlan,
+    p1Guidance,
+    indoorGuidance,
+    sustainabilityGuidance,
   };
 }
 
