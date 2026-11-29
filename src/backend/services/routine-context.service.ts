@@ -152,12 +152,12 @@ function computeProfileCompleteness(
     confirmedDomains.includes(domain)
   ).length;
 
-  const status: ProfileCompletenessSummary["status"] =
-    confirmedCoreCount === coreDomains.length
-      ? "complete"
-      : confirmedCoreCount > 0 || skippedSet.size > 0
-        ? "partial"
-        : "minimal";
+  let status: ProfileCompletenessSummary["status"] = "minimal";
+  if (confirmedCoreCount === coreDomains.length) {
+    status = "complete";
+  } else if (confirmedCoreCount > 0 || skippedSet.size > 0) {
+    status = "partial";
+  }
 
   return {
     status,

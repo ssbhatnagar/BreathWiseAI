@@ -138,6 +138,17 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function resolveFallbackActionPriority(
+  pillar: PillarKey,
+  severityTier: string,
+  index: number
+): "high" | "recommended" | "optional" {
+  if (pillar === "p1" || severityTier === "SEVERE") {
+    return index < 3 ? "high" : "recommended";
+  }
+  return index < 4 ? "recommended" : "optional";
+}
+
 function buildDeterministicFinalPlanFallback(params: {
   context: AssembledRoutineContext;
   basePlan: DailyRoutinePlanResponse;
@@ -176,14 +187,11 @@ function buildDeterministicFinalPlanFallback(params: {
       id: `final-${item.pillar}-${idx + 1}`,
       pillar: item.pillar,
       sourceRecommendationId: item.id,
-      priority:
-        item.pillar === "p1" || context.severityTier === "SEVERE"
-          ? idx < 3
-            ? "high"
-            : "recommended"
-          : idx < 4
-            ? "recommended"
-            : "optional",
+      priority: resolveFallbackActionPriority(
+        item.pillar,
+        context.severityTier,
+        idx
+      ),
       title: item.title,
       action: item.recommendation,
       whyItFitsYou: item.whyItMatches,

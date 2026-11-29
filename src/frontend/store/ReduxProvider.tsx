@@ -20,14 +20,19 @@ export interface ReduxProviderProps {
  */
 export function ReduxProvider({ children }: ReduxProviderProps) {
   useEffect(() => {
-    initClientPersistence();
-    const persisted = loadPersistedMvpState();
-    if (persisted) {
-      appStore.dispatch(HYDRATE_PERSISTED_STATE(persisted));
-    } else {
+    try {
+      initClientPersistence();
+      const persisted = loadPersistedMvpState();
+      if (persisted) {
+        appStore.dispatch(HYDRATE_PERSISTED_STATE(persisted));
+      } else {
+        appStore.dispatch(MARK_CLIENT_HYDRATED());
+      }
+    } catch {
       appStore.dispatch(MARK_CLIENT_HYDRATED());
+    } finally {
+      markHydrationComplete();
     }
-    markHydrationComplete();
   }, []);
 
   return <Provider store={appStore}>{children}</Provider>;

@@ -311,7 +311,8 @@ function mergeDualSourcePollutants(
         observedAt: openAqCounterpart.observedAt ?? "",
         freshness: openAqCounterpart.freshness ?? "STALE",
         ageHours: openAqCounterpart.ageHours ?? 0,
-        stationName: openAqCounterpart.stationName ?? matchedOpenAq!.station,
+        stationName:
+          openAqCounterpart.stationName ?? matchedOpenAq?.station ?? "",
       },
     };
   });

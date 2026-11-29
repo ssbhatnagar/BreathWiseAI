@@ -336,38 +336,47 @@ export async function fetchOpenAqObservations(
 
   const preferredNorm = query.preferredStationName?.trim().toLowerCase() ?? "";
   const verifiedLocations = (locRes.data.results ?? [])
-    .filter(
-      (loc) =>
-        typeof loc.id === "number" &&
-        typeof loc.name === "string" &&
-        typeof loc.coordinates?.latitude === "number" &&
-        typeof loc.coordinates?.longitude === "number" &&
-        isVerifiedGovernmentLocation(loc)
-    )
-    .map((loc) => {
+    .flatMap((loc) => {
+      const id = loc.id;
+      const name = loc.name;
+      const latitude = loc.coordinates?.latitude;
+      const longitude = loc.coordinates?.longitude;
+      if (
+        typeof id !== "number" ||
+        typeof name !== "string" ||
+        typeof latitude !== "number" ||
+        typeof longitude !== "number" ||
+        !isVerifiedGovernmentLocation(loc)
+      ) {
+        return [];
+      }
       const distKm = calculateDistanceKm(
         { latitude: query.latitude, longitude: query.longitude },
-        {
-          latitude: loc.coordinates!.latitude!,
-          longitude: loc.coordinates!.longitude!,
-        }
+        { latitude, longitude }
       );
       const lastTs = loc.datetimeLast?.utc ?? loc.datetimeLast?.local ?? null;
       const freshEval = evaluateSupplementaryObservationFreshness(lastTs, referenceNow, 12);
+      if (freshEval.status === "UNAVAILABLE" || distKm > 25) {
+        return [];
+      }
       const sensorCount = loc.sensors?.length ?? 0;
       const nameBonus =
         preferredNorm.length > 0 &&
-        loc.name!.toLowerCase().includes(preferredNorm.split(",")[0].trim())
+        name.toLowerCase().includes(preferredNorm.split(",")[0].trim())
           ? -100
           : 0;
-      return {
-        loc,
-        distKm,
-        isUsableWindow: freshEval.status !== "UNAVAILABLE",
-        score: distKm + nameBonus + (sensorCount <= 1 ? 30 : 0),
-      };
+      return [
+        {
+          id,
+          name,
+          latitude,
+          longitude,
+          loc,
+          distKm,
+          score: distKm + nameBonus + (sensorCount <= 1 ? 30 : 0),
+        },
+      ];
     })
-    .filter((entry) => entry.isUsableWindow && entry.distKm <= 25)
     .sort((a, b) => a.score - b.score)
     .slice(0, MAX_STATIONS_TO_INSPECT);
 
@@ -375,10 +384,11 @@ export async function fetchOpenAqObservations(
   const toIso = referenceNow.toISOString();
 
   const inspectStation = async (
-    loc: OpenAqRawLocation
+    entry: (typeof verifiedLocations)[number]
   ): Promise<OpenAqStationSnapshot | null> => {
+    const { id, name, latitude, longitude, loc } = entry;
     const latestRes = await fetchOpenAqJson<{ results?: OpenAqLatestItem[] }>(
-      `/locations/${loc.id}/latest`,
+      `/locations/${id}/latest`,
       apiKey,
       fetchFn,
       timeoutMs
@@ -435,15 +445,15 @@ export async function fetchOpenAqObservations(
       (latest, cur) => (cur.observedAtIso > latest ? cur.observedAtIso : latest),
       enrichedPollutants[0].observedAtIso
     );
-    const { city, state } = extractCityAndState(loc.name!, query.city, query.state);
+    const { city, state } = extractCityAndState(name, query.city, query.state);
 
     return {
-      locationId: loc.id!,
-      station: loc.name!,
+      locationId: id,
+      station: name,
       city,
       state,
-      latitude: loc.coordinates!.latitude!,
-      longitude: loc.coordinates!.longitude!,
+      latitude,
+      longitude,
       observedAtIso: freshestIso,
       isVerifiedGovernment: true,
       pollutants: enrichedPollutants,
@@ -451,7 +461,7 @@ export async function fetchOpenAqObservations(
   };
 
   const inspected = await Promise.all(
-    verifiedLocations.map(({ loc }) => inspectStation(loc))
+    verifiedLocations.map((entry) => inspectStation(entry))
   );
   const stations = inspected.filter(
     (station): station is OpenAqStationSnapshot => station !== null

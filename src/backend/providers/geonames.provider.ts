@@ -171,7 +171,10 @@ export function parseGeoNamesSearchPayload(
   }
 
   const targetCity = normalizeGeoName(request.cityName);
-  const indianCityMatches: Record<string, unknown>[] = [];
+  const indianCityMatches: Array<{
+    item: Record<string, unknown>;
+    name: string;
+  }> = [];
 
   for (const item of rawPayload.geonames) {
     if (!isPlainRecord(item)) {
@@ -183,7 +186,7 @@ export function parseGeoNamesSearchPayload(
       continue;
     }
     if (normalizeGeoName(entryName) === targetCity) {
-      indianCityMatches.push(item);
+      indianCityMatches.push({ item, name: entryName });
     }
   }
 
@@ -199,7 +202,7 @@ export function parseGeoNamesSearchPayload(
   if (request.state) {
     const targetState = normalizeGeoName(request.state);
     selectedMatches = indianCityMatches.filter((entry) => {
-      const adminState = readTrimmedString(entry.adminName1);
+      const adminState = readTrimmedString(entry.item.adminName1);
       return adminState !== undefined && normalizeGeoName(adminState) === targetState;
     });
 
@@ -221,8 +224,8 @@ export function parseGeoNamesSearchPayload(
   }
 
   const chosen = selectedMatches[0];
-  const latitude = parseBoundedGeoCoordinate(chosen.lat, -90, 90);
-  const longitude = parseBoundedGeoCoordinate(chosen.lng, -180, 180);
+  const latitude = parseBoundedGeoCoordinate(chosen.item.lat, -90, 90);
+  const longitude = parseBoundedGeoCoordinate(chosen.item.lng, -180, 180);
 
   if (latitude === null || longitude === null) {
     throw new AppError(
@@ -232,8 +235,8 @@ export function parseGeoNamesSearchPayload(
     );
   }
 
-  const matchedCity = readTrimmedString(chosen.name)!;
-  const matchedState = readTrimmedString(chosen.adminName1);
+  const matchedCity = chosen.name;
+  const matchedState = readTrimmedString(chosen.item.adminName1);
 
   return {
     coordinates: { latitude, longitude },

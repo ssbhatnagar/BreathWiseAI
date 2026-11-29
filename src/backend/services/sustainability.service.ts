@@ -578,6 +578,28 @@ function addCarpoolRules(
   });
 }
 
+function resolveConsolidationGuidanceText(params: {
+  singleDeliveries: boolean;
+  carryingCargo: boolean | undefined;
+  modality: string | undefined;
+  highBurden: boolean;
+  depNote: string;
+}): string {
+  if (params.singleDeliveries) {
+    return `Shift frequent single-item orders to consolidated scheduled deliveries and batch groceries or pharmacy stops into one loop rather than launching extra short motor trips.${params.depNote}`;
+  }
+  if (params.carryingCargo) {
+    return `When carrying groceries or family members makes walking impractical, combine weekly market stops into one planned single loop to eliminate multiple cold starts.${params.depNote}`;
+  }
+  if (params.modality === "Remote / Home" || params.modality === "Hybrid") {
+    return `Batch groceries, pharmacy stops, and household pickups into one consolidated loop on planned outing days instead of running separate short drives.${params.depNote}`;
+  }
+  if (params.highBurden) {
+    return "Combine errands onto your existing commute route rather than scheduling extra mid-day or evening road trips—reducing both vehicle emissions and outdoor exposure time.";
+  }
+  return "Link errands along a single loop before returning home to eliminate separate short motor trips and traffic idling.";
+}
+
 function addTripConsolidationRules(
   ctx: AssembledRoutineContext,
   routine: RoutineLifestyleInput | undefined,
@@ -597,15 +619,13 @@ function addTripConsolidationRules(
     ? " Align consolidated errand loops right alongside your planned departure window."
     : "";
 
-  const guidanceText = singleDeliveries
-    ? `Shift frequent single-item orders to consolidated scheduled deliveries and batch groceries or pharmacy stops into one loop rather than launching extra short motor trips.${depNote}`
-    : carryingCargo
-      ? `When carrying groceries or family members makes walking impractical, combine weekly market stops into one planned single loop to eliminate multiple cold starts.${depNote}`
-      : modality === "Remote / Home" || modality === "Hybrid"
-        ? `Batch groceries, pharmacy stops, and household pickups into one consolidated loop on planned outing days instead of running separate short drives.${depNote}`
-        : highBurden
-          ? "Combine errands onto your existing commute route rather than scheduling extra mid-day or evening road trips—reducing both vehicle emissions and outdoor exposure time."
-          : "Link errands along a single loop before returning home to eliminate separate short motor trips and traffic idling.";
+  const guidanceText = resolveConsolidationGuidanceText({
+    singleDeliveries,
+    carryingCargo,
+    modality,
+    highBurden,
+    depNote,
+  });
 
   const settingLabel =
     routine?.lifestyleCategory && routine.lifestyleCategory !== "Office worker"

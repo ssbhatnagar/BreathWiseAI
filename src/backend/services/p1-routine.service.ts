@@ -73,23 +73,27 @@ function buildSnapshot(
       : null;
 
   const dest = routine?.regularDestination;
-  const regularDestinationLabel =
-    dest?.status === "confirmed" && (dest.label || dest.city)
-      ? `${dest.label ?? [dest.city, dest.state].filter(Boolean).join(", ")}${
-          dest.category ? ` (${dest.category})` : ""
-        }`
-      : dest?.status === "skipped"
-        ? "Skipped (optional destination)"
-        : null;
+  let regularDestinationLabel: string | null = null;
+  if (dest?.status === "confirmed" && (dest.label || dest.city)) {
+    const placeName =
+      dest.label ?? [dest.city, dest.state].filter(Boolean).join(", ");
+    const catSuffix = dest.category ? ` (${dest.category})` : "";
+    regularDestinationLabel = `${placeName}${catSuffix}`;
+  } else if (dest?.status === "skipped") {
+    regularDestinationLabel = "Skipped (optional destination)";
+  }
+
+  const habitActivities: OutdoorActivityOption[] = [];
+  if (routine?.outdoorHabit === "Morning / Evening Exercise") {
+    habitActivities.push("Outdoor Exercise");
+  } else if (routine?.outdoorHabit === "Errands on Foot") {
+    habitActivities.push("Regular Errands");
+  }
 
   const activities = Array.from(
     new Set<OutdoorActivityOption>([
       ...(routine?.outdoorActivities ?? []),
-      ...(routine?.outdoorHabit === "Morning / Evening Exercise"
-        ? (["Outdoor Exercise"] as const)
-        : routine?.outdoorHabit === "Errands on Foot"
-          ? (["Regular Errands"] as const)
-          : []),
+      ...habitActivities,
     ])
   );
 
@@ -391,13 +395,11 @@ function buildEmissionsImpact(
   const carFactor = INDIA_TRANSPORT_EMISSION_FACTORS["Private Car / Cab"];
   const busFactor = INDIA_TRANSPORT_EMISSION_FACTORS["Public Bus / Transit"];
 
-  const baselineFactor =
-    baselineMode === "Private Car / Cab"
-      ? carFactor
-      : baselineMode === "Multiple Modes" &&
-          routine?.secondaryModes?.includes("Private Car / Cab")
-        ? carFactor
-        : undefined;
+  const usesPrivateCar =
+    baselineMode === "Private Car / Cab" ||
+    (baselineMode === "Multiple Modes" &&
+      Boolean(routine?.secondaryModes?.includes("Private Car / Cab")));
+  const baselineFactor = usesPrivateCar ? carFactor : undefined;
 
   if (!baselineFactor || !busFactor) {
     return baseEmpty("missing_emission_factor", [
@@ -513,6 +515,77 @@ function buildEmissionsImpact(
   };
 }
 
+interface TriStateCopySet {
+  unavailable: string;
+  eligible: string;
+  unverified: string;
+}
+
+function selectTriStateText(
+  isUnavailable: boolean,
+  isEligible: boolean,
+  copy: TriStateCopySet
+): string {
+  if (isUnavailable) return copy.unavailable;
+  if (isEligible) return copy.eligible;
+  return copy.unverified;
+}
+
+function resolveActiveTravelEligibilityReason(params: {
+  hasFootpathBarrier: boolean;
+  activeUnsuitableForAqi: boolean;
+  severityTier: string;
+  distanceOverWalkCycleLimit: boolean;
+  airQualityState: string;
+}): string {
+  if (params.hasFootpathBarrier) {
+    return "Skipped because confirmed practical constraints note heavy cargo/family errands or lacking safe footpaths.";
+  }
+  if (params.activeUnsuitableForAqi) {
+    return `Outdoor air is ${params.severityTier.replace("_", " ")}; open-air exertion along roads is discouraged.`;
+  }
+  if (params.distanceOverWalkCycleLimit) {
+    return "One-way corridor distance exceeds practical walking/cycling range.";
+  }
+  if (
+    params.airQualityState === "MISSING_LOCATION" ||
+    params.airQualityState === "UNAVAILABLE"
+  ) {
+    return "Live CPCB outdoor verification is unavailable; avoid assuming active travel is low-exposure.";
+  }
+  return "Outdoor AQI and local constraints allow short neighborhood walking or cycling.";
+}
+
+function resolveActiveTravelAction(
+  activeEligible: boolean,
+  isPersonalVehicleUser: boolean
+): string {
+  if (!activeEligible) {
+    return "Keep heavy loads, missing footpaths, long corridors, or polluted days enclosed rather than forcing open-air travel.";
+  }
+  return isPersonalVehicleUser
+    ? "Walk or cycle short neighborhood errands instead of taking short cold-start petrol trips."
+    : "Walk or cycle short neighborhood errands along calm lanes instead of booking extra cab or motor rides.";
+}
+
+function resolveTripConsolidationAction(
+  lifestyleCategory: string | null | undefined,
+  isPersonalVehicleUser: boolean
+): string {
+  const staysHomeFocused =
+    lifestyleCategory === "Remote worker" ||
+    lifestyleCategory === "Homemaker" ||
+    lifestyleCategory === "Retired";
+  if (staysHomeFocused) {
+    return isPersonalVehicleUser
+      ? "Combine groceries, pharmacy stops, and household pickups into a single planned outing rather than separate personal car drives."
+      : "Combine groceries, pharmacy stops, and household pickups into a single planned outing rather than separate cab or delivery trips.";
+  }
+  return isPersonalVehicleUser
+    ? "Chain groceries and pickups onto an existing commute leg instead of launching extra cold-start drives."
+    : "Chain groceries and pickups onto an existing commute leg instead of launching extra motorized cab or errand trips.";
+}
+
 function buildMobilityAlternatives(
   ctx: AssembledRoutineContext,
   routine: RoutineLifestyleInput | undefined,
@@ -568,21 +641,24 @@ function buildMobilityAlternatives(
       transitConfirmed && !transitUnavailable
         ? "eligible"
         : "ineligible_or_unverified",
-    eligibilityReason: transitUnavailable
-      ? "Public transit access was marked unavailable for this corridor."
-      : transitConfirmed
-        ? "Confirmed public transit availability along your travel routine."
-        : "Public transit availability has not been confirmed yet.",
-    title: transitUnavailable
-      ? "Public transit not recommended right now (marked unavailable)"
-      : transitConfirmed
-        ? "Shift recurring motor trips onto Metro or public bus legs"
-        : "Confirm whether public transit serves your route",
-    whatToDo: transitUnavailable
-      ? "Use trip consolidation or carpooling instead until reliable transit connections serve your corridor."
-      : transitConfirmed
-        ? "Replace one or more weekly solo motor trips with your accessible Metro or city bus link."
-        : "Check if bus or Metro stops connect your origin and regular destination before switching.",
+    eligibilityReason: selectTriStateText(transitUnavailable, transitConfirmed, {
+      unavailable: "Public transit access was marked unavailable for this corridor.",
+      eligible: "Confirmed public transit availability along your travel routine.",
+      unverified: "Public transit availability has not been confirmed yet.",
+    }),
+    title: selectTriStateText(transitUnavailable, transitConfirmed, {
+      unavailable: "Public transit not recommended right now (marked unavailable)",
+      eligible: "Shift recurring motor trips onto Metro or public bus legs",
+      unverified: "Confirm whether public transit serves your route",
+    }),
+    whatToDo: selectTriStateText(transitUnavailable, transitConfirmed, {
+      unavailable:
+        "Use trip consolidation or carpooling instead until reliable transit connections serve your corridor.",
+      eligible:
+        "Replace one or more weekly solo motor trips with your accessible Metro or city bus link.",
+      unverified:
+        "Check if bus or Metro stops connect your origin and regular destination before switching.",
+    }),
     whyRelevant: `Lifestyle profile: ${
       snapshot.lifestyleCategory ?? "General routine"
     }${
@@ -612,12 +688,15 @@ function buildMobilityAlternatives(
     alternativeId: "carpool",
     label: "Carpooling / Shared Ride",
     eligibility: carpoolEligible ? "eligible" : "ineligible_or_unverified",
-    eligibilityReason:
-      routine?.carpoolAccess === "Unavailable"
-        ? "Carpool opportunity was marked unavailable."
-        : carpoolEligible
-          ? "Compatible car corridor or confirmed carpool access."
-          : "No compatible solo-car corridor or confirmed carpool option.",
+    eligibilityReason: selectTriStateText(
+      routine?.carpoolAccess === "Unavailable",
+      carpoolEligible,
+      {
+        unavailable: "Carpool opportunity was marked unavailable.",
+        eligible: "Compatible car corridor or confirmed carpool access.",
+        unverified: "No compatible solo-car corridor or confirmed carpool option.",
+      }
+    ),
     title: carpoolEligible
       ? "Share recurring drives with 2+ riders on overlapping schedules"
       : "Carpooling omitted or needs a compatible shared-drive corridor",
@@ -647,12 +726,17 @@ function buildMobilityAlternatives(
     alternativeId: "electric_vehicle",
     label: "Electric Vehicle Usage",
     eligibility: evEligible ? "eligible" : "ineligible_or_unverified",
-    eligibilityReason:
-      routine?.evChargingAccess === "Unavailable"
-        ? "EV charging access is unavailable, so EV transitions are not practical right now."
-        : evEligible
-          ? "EV ownership or confirmed charging access supports zero-tailpipe trips."
-          : "No confirmed EV ownership or reliable charging access.",
+    eligibilityReason: selectTriStateText(
+      routine?.evChargingAccess === "Unavailable",
+      evEligible,
+      {
+        unavailable:
+          "EV charging access is unavailable, so EV transitions are not practical right now.",
+        eligible:
+          "EV ownership or confirmed charging access supports zero-tailpipe trips.",
+        unverified: "No confirmed EV ownership or reliable charging access.",
+      }
+    ),
     title: evEligible
       ? "Prioritize electric trips where reliable charging is confirmed"
       : "EV transition skipped until charging access and vehicle fit are confirmed",
@@ -688,24 +772,17 @@ function buildMobilityAlternatives(
     alternativeId: "active_travel",
     label: "Walking & Cycling",
     eligibility: activeEligible ? "eligible" : "ineligible_or_unverified",
-    eligibilityReason: hasFootpathBarrier
-      ? "Skipped because confirmed practical constraints note heavy cargo/family errands or lacking safe footpaths."
-      : activeUnsuitableForAqi
-        ? `Outdoor air is ${ctx.severityTier.replace("_", " ")}; open-air exertion along roads is discouraged.`
-        : distanceOverWalkCycleLimit
-          ? "One-way corridor distance exceeds practical walking/cycling range."
-          : ctx.airQualityState === "MISSING_LOCATION" ||
-              ctx.airQualityState === "UNAVAILABLE"
-            ? "Live CPCB outdoor verification is unavailable; avoid assuming active travel is low-exposure."
-            : "Outdoor AQI and local constraints allow short neighborhood walking or cycling.",
+    eligibilityReason: resolveActiveTravelEligibilityReason({
+      hasFootpathBarrier,
+      activeUnsuitableForAqi,
+      severityTier: ctx.severityTier,
+      distanceOverWalkCycleLimit,
+      airQualityState: ctx.airQualityState,
+    }),
     title: activeEligible
       ? "Replace short motor hops with walking or cycling on calm lanes"
       : "Skip active open-air travel substitutions under current constraints or AQI limits",
-    whatToDo: activeEligible
-      ? isPersonalVehicleUser
-        ? "Walk or cycle short neighborhood errands instead of taking short cold-start petrol trips."
-        : "Walk or cycle short neighborhood errands along calm lanes instead of booking extra cab or motor rides."
-      : "Keep heavy loads, missing footpaths, long corridors, or polluted days enclosed rather than forcing open-air travel.",
+    whatToDo: resolveActiveTravelAction(activeEligible, isPersonalVehicleUser),
     whyRelevant: `Current outdoor tier: ${ctx.severityTier.replace("_", " ")}${
       routine?.oneWayDistanceKm ? ` · Trip distance: ${routine.oneWayDistanceKm} km` : ""
     }${customNoteSnippet}.`,
@@ -738,16 +815,10 @@ function buildMobilityAlternatives(
       ? "Matches confirmed errands, remote/hybrid flexibility, or motor vehicle trips."
       : "No motorized or errand consolidation context confirmed yet.",
     title: "Bundle multiple errands into one combined loop",
-    whatToDo:
-      snapshot.lifestyleCategory === "Remote worker" ||
-      snapshot.lifestyleCategory === "Homemaker" ||
-      snapshot.lifestyleCategory === "Retired"
-        ? isPersonalVehicleUser
-          ? "Combine groceries, pharmacy stops, and household pickups into a single planned outing rather than separate personal car drives."
-          : "Combine groceries, pharmacy stops, and household pickups into a single planned outing rather than separate cab or delivery trips."
-        : isPersonalVehicleUser
-          ? "Chain groceries and pickups onto an existing commute leg instead of launching extra cold-start drives."
-          : "Chain groceries and pickups onto an existing commute leg instead of launching extra motorized cab or errand trips.",
+    whatToDo: resolveTripConsolidationAction(
+      snapshot.lifestyleCategory,
+      isPersonalVehicleUser
+    ),
     whyRelevant: `Adapted for ${
       snapshot.lifestyleCategory ?? "your daily schedule"
     } (${mode ?? "flexible travel"}).`,

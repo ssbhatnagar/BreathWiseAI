@@ -11,6 +11,39 @@ import type {
   UnifiedRecognizedCustomNote,
 } from "@/shared/types/routine";
 
+function resolveMappedSustainabilityKey(rec: {
+  category: string;
+  dedupeKey: string;
+}): string {
+  if (rec.category === "public_transport") return "mobility:public_transport";
+  if (rec.category === "carpool") return "mobility:carpool";
+  return `sust:${rec.dedupeKey}`;
+}
+
+function buildEnvironmentalContextSummary(
+  context: AssembledRoutineContext,
+  place: string,
+  aqiTier: string
+): string {
+  if (context.airQualityState === "MISSING_LOCATION") {
+    return "Location unverified: confirm a GPS point or Indian city to load nearby CPCB monitoring readings.";
+  }
+  if (context.airQualityState === "UNAVAILABLE" || !context.airQuality) {
+    return `Live CPCB station telemetry unavailable for ${place}; safety-first precautions stay active.`;
+  }
+  const stalePrefix = context.airQualityState === "STALE" ? "Stale (>2h) · " : "";
+  const stationName = context.airQuality.station?.name ?? "Nearby CPCB station";
+  const distKm = context.airQuality.station?.distanceKm ?? "?";
+  const aqiText =
+    context.airQuality.aqi !== null
+      ? `AQI ${context.airQuality.aqi}`
+      : aqiTier.replace("_", " ");
+  const polSuffix = context.airQuality.dominantPollutant
+    ? ` driven by ${context.airQuality.dominantPollutant}`
+    : "";
+  return `${stalePrefix}${stationName} (${distKm} km away) reported ${aqiText} (${aqiTier.replace("_", " ")})${polSuffix}.`;
+}
+
 /**
  * Synthesizes verified Foundation telemetry alongside confirmed P1, P2, P3 preferences
  * and all custom free-text notes into a single conflict-free, prioritized action plan.
@@ -70,24 +103,11 @@ export function buildUnifiedActionPlan(params: {
   const isHighBurden =
     aqiTier === "POOR" || aqiTier === "VERY_POOR" || aqiTier === "SEVERE";
 
-  const environmentalContextSummary =
-    context.airQualityState === "MISSING_LOCATION"
-      ? "Location unverified: confirm a GPS point or Indian city to load nearby CPCB monitoring readings."
-      : context.airQualityState === "UNAVAILABLE" || !context.airQuality
-        ? `Live CPCB station telemetry unavailable for ${place}; safety-first precautions stay active.`
-        : `${
-            context.airQualityState === "STALE" ? "Stale (>2h) · " : ""
-          }${context.airQuality.station?.name ?? "Nearby CPCB station"} (${
-            context.airQuality.station?.distanceKm ?? "?"
-          } km away) reported ${
-            context.airQuality.aqi !== null
-              ? `AQI ${context.airQuality.aqi}`
-              : aqiTier.replace("_", " ")
-          } (${aqiTier.replace("_", " ")})${
-            context.airQuality.dominantPollutant
-              ? ` driven by ${context.airQuality.dominantPollutant}`
-              : ""
-          }.`;
+  const environmentalContextSummary = buildEnvironmentalContextSummary(
+    context,
+    place,
+    aqiTier
+  );
 
   const profileBits: string[] = [];
   if (p1Guidance.snapshot.lifestyleCategory) {
@@ -263,22 +283,16 @@ export function buildUnifiedActionPlan(params: {
 
   // Merge P3 sustainability actions cleanly without contradicting outdoor/mobility safety
   for (const rec of (sustainabilityGuidance?.recommendations ?? []).slice(0, 4)) {
-    const mappedKey =
-      rec.category === "public_transport"
-        ? "mobility:public_transport"
-        : rec.category === "carpool"
-          ? "mobility:carpool"
-          : `sust:${rec.dedupeKey}`;
+    const mappedKey = resolveMappedSustainabilityKey(rec);
+    const priority =
+      rec.severity === "high" || Boolean(sust?.sustainabilityGoals?.length)
+        ? "recommended"
+        : "optional";
     pushAction(
       {
         id: `unified-${rec.id}`,
         pillar: "sustainability",
-        priority:
-          rec.severity === "high"
-            ? "recommended"
-            : sust?.sustainabilityGoals?.length
-              ? "recommended"
-              : "optional",
+        priority,
         title: rec.title,
         action: rec.guidance,
         whyRelevant: rec.rationale,
@@ -330,7 +344,9 @@ export function buildUnifiedActionPlan(params: {
 
   // Prioritize urgent first, then recommended, then optional
   const priorityOrder = { urgent: 0, recommended: 1, optional: 2 } as const;
-  actions.sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
+  const prioritizedActions = [...actions].sort(
+    (a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]
+  );
 
   const missingInformationNotices: string[] = [];
   if (!context.locationContext.hasLocation) {
@@ -369,7 +385,7 @@ export function buildUnifiedActionPlan(params: {
     situationOverview,
     environmentalContextSummary,
     improvementOpportunities: opportunities.slice(0, 4),
-    prioritizedActions: actions.slice(0, 9),
+    prioritizedActions: prioritizedActions.slice(0, 9),
     recognizedCustomNotes,
     missingInformationNotices,
     conflictResolutionsApplied,

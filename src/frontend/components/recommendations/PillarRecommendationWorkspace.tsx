@@ -107,13 +107,14 @@ export function PillarRecommendationWorkspace({
   const [regenError, setRegenError] = useState<string | null>(null);
 
   const bundle = session.pillarBundle;
-  const items: PillarRecommendationItem[] = bundle
-    ? pillar === "p1"
-      ? bundle.p1Recommendations
-      : pillar === "p2"
-        ? bundle.p2Recommendations
-        : bundle.p3Recommendations
-    : [];
+  const itemsByPillar: Record<PillarKey, PillarRecommendationItem[]> = bundle
+    ? {
+        p1: bundle.p1Recommendations,
+        p2: bundle.p2Recommendations,
+        p3: bundle.p3Recommendations,
+      }
+    : { p1: [], p2: [], p3: [] };
+  const items = itemsByPillar[pillar];
 
   const selectedIds = new Set(session.selectedPillarIds[pillar]);
   const primaryItems = items.filter((item) => item.tier === "primary");
@@ -141,8 +142,26 @@ export function PillarRecommendationWorkspace({
     storePillarBundle(outcome.data, signature, pillar);
   }
 
+  const priorityLabels: Record<PillarRecommendationItem["priority"], string> = {
+    high: "Priority",
+    recommended: "Recommended",
+    optional: "Optional",
+  };
+
+  function resolvePillarAqiText(): string {
+    if (bundle?.airQualityState === "FRESH" && bundle.airQuality?.aqi !== null) {
+      return `Observed AQI ${bundle.airQuality?.aqi} (${bundle.severityTier.replace("_", " ")})`;
+    }
+    if (bundle?.airQualityState === "STALE" && bundle.airQuality?.aqi !== null) {
+      return `Recent AQI ${bundle.airQuality?.aqi} (Stale reading)`;
+    }
+    return "Outdoor AQI telemetry limited or not set";
+  }
+
   function renderHybridCard(item: PillarRecommendationItem) {
     const isSelected = selectedIds.has(item.id);
+    const sourceBadge =
+      item.sourceMode === "gemini" ? "AI-Tailored" : "Rule-Based";
 
     return (
       <article
@@ -158,18 +177,12 @@ export function PillarRecommendationWorkspace({
                 item.priority
               )}`}
             >
-              {item.priority === "high"
-                ? "Priority"
-                : item.priority === "recommended"
-                  ? "Recommended"
-                  : "Optional"}
+              {priorityLabels[item.priority]}
             </span>
             <span className={styles.categoryTag}>
               {formatCategoryLabel(item.category)}
             </span>
-            <span className={styles.categoryTag}>
-              {item.sourceMode === "gemini" ? "AI-Tailored" : "Rule-Based"}
-            </span>
+            <span className={styles.categoryTag}>{sourceBadge}</span>
           </div>
 
           <h3 className={styles.cardTitle}>{item.title}</h3>
@@ -215,12 +228,7 @@ export function PillarRecommendationWorkspace({
     session.draft.visualLocation?.city ??
     "Active City";
 
-  const aqiText =
-    bundle?.airQualityState === "FRESH" && bundle.airQuality?.aqi !== null
-      ? `Observed AQI ${bundle.airQuality?.aqi} (${bundle.severityTier.replace("_", " ")})`
-      : bundle?.airQualityState === "STALE" && bundle.airQuality?.aqi !== null
-        ? `Recent AQI ${bundle.airQuality?.aqi} (Stale reading)`
-        : "Outdoor AQI telemetry limited or not set";
+  const aqiText = resolvePillarAqiText();
 
   return (
     <div className={styles.themeRoot} data-pillar-theme={config.themeId}>

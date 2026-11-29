@@ -293,18 +293,44 @@ function buildFallbackP3Items(
       nextStep: "Pick one low-friction day this week to practice this habit.",
       cautionOrLimit:
         "Operational emissions are estimated from standard factors and remain distinct from outdoor AQI exposure.",
-      priority:
-        rec.severity === "high" || idx === 0
-          ? "high"
-          : idx < 3
-            ? "recommended"
-            : "optional",
+      priority: rec.severity === "high" || idx === 0 ? "high" : resolveParsedPriority(undefined, idx),
       tier: idx < 3 ? "primary" : "additional",
       defaultSelected: idx < 3,
       sourceMode: "rule_based",
     });
   }
   return items.slice(0, 6);
+}
+
+function resolveParsedPriority(
+  rawPriority: unknown,
+  idx: number
+): "high" | "recommended" | "optional" {
+  if (
+    rawPriority === "high" ||
+    rawPriority === "recommended" ||
+    rawPriority === "optional"
+  ) {
+    return rawPriority;
+  }
+  return idx < 2 ? "recommended" : "optional";
+}
+
+function resolveParsedTier(rawTier: unknown, idx: number): "primary" | "additional" {
+  if (rawTier === "primary" || rawTier === "additional") {
+    return rawTier;
+  }
+  return idx < 3 ? "primary" : "additional";
+}
+
+function resolveBundleFallbackReason(
+  anyAiSuccess: boolean,
+  totalGuardrailRejects: number
+): "safety_guardrail_rejected" | "schema_validation_failed" | null {
+  if (anyAiSuccess) return null;
+  return totalGuardrailRejects > 0
+    ? "safety_guardrail_rejected"
+    : "schema_validation_failed";
 }
 
 function parseValidatedPillarItems(
@@ -384,20 +410,8 @@ function parseValidatedPillarItems(
     if (seenDropKeys.has(dropKey)) continue;
     seenDropKeys.add(dropKey);
 
-    const priority =
-      entry.priority === "high" ||
-      entry.priority === "recommended" ||
-      entry.priority === "optional"
-        ? entry.priority
-        : idx < 2
-          ? "recommended"
-          : "optional";
-    const tier =
-      entry.tier === "primary" || entry.tier === "additional"
-        ? entry.tier
-        : idx < 3
-          ? "primary"
-          : "additional";
+    const priority = resolveParsedPriority(entry.priority, idx);
+    const tier = resolveParsedTier(entry.tier, idx);
     const defaultSelected =
       typeof entry.defaultSelected === "boolean"
         ? entry.defaultSelected
@@ -639,11 +653,10 @@ export async function generateCoordinatedPillarBundle(
     generatedAtIso: basePlan.generatedAtIso,
     generationMode: anyAiSuccess ? "gemini" : "deterministic_fallback",
     model: providerResult.model,
-    fallbackReason: anyAiSuccess
-      ? null
-      : totalGuardrailRejects > 0
-        ? "safety_guardrail_rejected"
-        : "schema_validation_failed",
+    fallbackReason: resolveBundleFallbackReason(
+      anyAiSuccess,
+      totalGuardrailRejects
+    ),
     locationContext: basePlan.locationContext,
     airQuality: basePlan.airQuality,
     airQualityState: basePlan.airQualityState,

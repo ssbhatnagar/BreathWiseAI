@@ -25,6 +25,7 @@ import type {
   ReturnWindowOption,
   RevisedLifestyleCategory,
   SavedHomePlaceInput,
+  SensitivityOption,
   TransportAccessOption,
   VehicleFuelOption,
   VehicleOwnershipOption,
@@ -144,6 +145,16 @@ export const initialHouseholdState: HouseholdState = {
   skipped: false,
 };
 
+function sanitizeMemberSensitivities(
+  ageGroup: HouseholdMemberAgeGroup,
+  sensitivities: SensitivityOption[]
+): SensitivityOption[] {
+  if (ageGroup !== "child") {
+    return sensitivities;
+  }
+  return sensitivities.filter((s) => s !== "Pregnancy Care");
+}
+
 export const householdSlice = createSlice({
   name: "household",
   initialState: initialHouseholdState,
@@ -155,12 +166,12 @@ export const householdSlice = createSlice({
       const { ageGroup, id } = action.payload;
       const sameGroupCount =
         state.members.filter((m) => m.ageGroup === ageGroup).length + 1;
-      const defaultName =
-        ageGroup === "child"
-          ? `Child ${sameGroupCount}`
-          : ageGroup === "senior"
-            ? `Senior ${sameGroupCount}`
-            : `Adult ${sameGroupCount}`;
+      const ageLabelMap: Record<HouseholdMemberAgeGroup, string> = {
+        child: "Child",
+        senior: "Senior",
+        adult: "Adult",
+      };
+      const defaultName = `${ageLabelMap[ageGroup]} ${sameGroupCount}`;
 
       state.members = [
         {
@@ -182,9 +193,17 @@ export const householdSlice = createSlice({
     ) {
       const idx = state.members.findIndex((m) => m.id === action.payload.id);
       if (idx !== -1) {
+        const current = state.members[idx];
+        const nextSensitivities = action.payload.patch.sensitivities
+          ? sanitizeMemberSensitivities(
+              current.ageGroup,
+              action.payload.patch.sensitivities
+            )
+          : current.sensitivities;
         state.members[idx] = {
-          ...state.members[idx],
+          ...current,
           ...action.payload.patch,
+          sensitivities: nextSensitivities,
         };
         state.skipped = false;
       }
@@ -205,7 +224,19 @@ export const householdSlice = createSlice({
     builder
       .addCase(HYDRATE_PERSISTED_STATE, (state, action) => {
         if (action.payload.household) {
-          return { ...state, ...action.payload.household };
+          const merged = { ...state, ...action.payload.household };
+          return {
+            ...merged,
+            members: Array.isArray(merged.members)
+              ? merged.members.map((m) => ({
+                  ...m,
+                  sensitivities: sanitizeMemberSensitivities(
+                    m.ageGroup,
+                    Array.isArray(m.sensitivities) ? m.sensitivities : []
+                  ),
+                }))
+              : [],
+          };
         }
       })
       .addCase(RESET_ALL_MVP_STATE, () => initialHouseholdState);
@@ -387,7 +418,31 @@ export const lifestyleSlice = createSlice({
     builder
       .addCase(HYDRATE_PERSISTED_STATE, (state, action) => {
         if (action.payload.lifestyle) {
-          return { ...state, ...action.payload.lifestyle };
+          const merged = { ...state, ...action.payload.lifestyle };
+          return {
+            ...merged,
+            selectedCategories: Array.isArray(merged.selectedCategories)
+              ? merged.selectedCategories
+              : [],
+            categoryMemberIds:
+              merged.categoryMemberIds &&
+              typeof merged.categoryMemberIds === "object"
+                ? merged.categoryMemberIds
+                : {},
+            outdoorActivities: Array.isArray(merged.outdoorActivities)
+              ? merged.outdoorActivities
+              : [],
+            practicalConstraints: Array.isArray(merged.practicalConstraints)
+              ? merged.practicalConstraints
+              : [],
+            routineCustomNotes:
+              typeof merged.routineCustomNotes === "string"
+                ? merged.routineCustomNotes
+                : "",
+            modifiedFields: Array.isArray(merged.modifiedFields)
+              ? merged.modifiedFields
+              : [],
+          };
         }
       })
       .addCase(RESET_ALL_MVP_STATE, () => initialLifestyleState);
@@ -440,26 +495,20 @@ export const recommendationBundleSlice = createSlice({
         if (regenerateTarget === "all" || !state.pillarBundle) {
           state.pillarBundle = bundle;
         } else {
-          const field =
-            regenerateTarget === "p1"
-              ? "p1Recommendations"
-              : regenerateTarget === "p2"
-                ? "p2Recommendations"
-                : "p3Recommendations";
+          const fieldMap: Record<
+            PillarKey,
+            "p1Recommendations" | "p2Recommendations" | "p3Recommendations"
+          > = {
+            p1: "p1Recommendations",
+            p2: "p2Recommendations",
+            p3: "p3Recommendations",
+          };
+          const field = fieldMap[regenerateTarget];
           state.pillarBundle = {
             ...bundle,
-            p1Recommendations:
-              regenerateTarget === "p1"
-                ? bundle.p1Recommendations
-                : state.pillarBundle.p1Recommendations,
-            p2Recommendations:
-              regenerateTarget === "p2"
-                ? bundle.p2Recommendations
-                : state.pillarBundle.p2Recommendations,
-            p3Recommendations:
-              regenerateTarget === "p3"
-                ? bundle.p3Recommendations
-                : state.pillarBundle.p3Recommendations,
+            p1Recommendations: state.pillarBundle.p1Recommendations,
+            p2Recommendations: state.pillarBundle.p2Recommendations,
+            p3Recommendations: state.pillarBundle.p3Recommendations,
             [field]: bundle[field],
           };
         }
@@ -468,12 +517,15 @@ export const recommendationBundleSlice = createSlice({
       .addCase(DROP_RECOMMENDATION_ITEM, (state, action) => {
         if (!state.pillarBundle) return;
         const { pillar, item } = action.payload;
-        const field =
-          pillar === "p1"
-            ? "p1Recommendations"
-            : pillar === "p2"
-              ? "p2Recommendations"
-              : "p3Recommendations";
+        const fieldMap: Record<
+          PillarKey,
+          "p1Recommendations" | "p2Recommendations" | "p3Recommendations"
+        > = {
+          p1: "p1Recommendations",
+          p2: "p2Recommendations",
+          p3: "p3Recommendations",
+        };
+        const field = fieldMap[pillar];
         state.pillarBundle[field] = state.pillarBundle[field].filter(
           (entry) => entry.id !== item.id
         );

@@ -98,6 +98,39 @@ function resolveHomeContextStatus(
   return confirmedFields.length >= 4 ? "confirmed" : "partial";
 }
 
+const HOME_TYPE_SUFFIX: Record<string, string> = {
+  "Balcony / Open Terrace":
+    " Check balcony or sliding-door gaps where outdoor drafts enter.",
+  "Independent House":
+    " Keep exterior perimeter doors and ground-level openings snug.",
+  "Apartment / High-Rise":
+    " Keep hallway and utility-shaft openings minimized during outdoor spikes.",
+};
+
+function resolveHighBurdenGeneralScore(severityTier: string): number {
+  if (severityTier === "SEVERE") return 112;
+  if (severityTier === "VERY_POOR") return 96;
+  return 84;
+}
+
+function resolveVentilationOpenScore(
+  severityTier: string,
+  hasSensitivity: boolean
+): number {
+  if (severityTier === "SEVERE") return 108;
+  return hasSensitivity ? 94 : 89;
+}
+
+function resolveLayoutVentilationSuffix(home: RoutineHomeInput | undefined): string {
+  if (home?.hasBalconyOrTerrace) {
+    return " Seal balcony and sliding-door seams cleanly.";
+  }
+  if (home?.crossVentilationSupport === "Cross-breeze windows") {
+    return " Open opposite windows briefly when outdoor air allows cross-breeze flushing.";
+  }
+  return "";
+}
+
 function addGeneralPrecautionRules(
   ctx: AssembledRoutineContext,
   home: RoutineHomeInput | undefined,
@@ -106,14 +139,7 @@ function addGeneralPrecautionRules(
   out: IndoorGuidanceRecommendation[]
 ): void {
   const { severityTier, airQualityState } = ctx;
-  const homeTypeSuffix =
-    home?.homeType === "Balcony / Open Terrace"
-      ? " Check balcony or sliding-door gaps where outdoor drafts enter."
-      : home?.homeType === "Independent House"
-        ? " Keep exterior perimeter doors and ground-level openings snug."
-        : home?.homeType === "Apartment / High-Rise"
-          ? " Keep hallway and utility-shaft openings minimized during outdoor spikes."
-          : "";
+  const homeTypeSuffix = home?.homeType ? (HOME_TYPE_SUFFIX[home.homeType] ?? "") : "";
 
   if (airQualityState === "MISSING_LOCATION" || airQualityState === "UNAVAILABLE") {
     out.push({
@@ -154,7 +180,7 @@ function addGeneralPrecautionRules(
       ruleId: `indoor-general-${severityTier.toLowerCase()}`,
       category: "general_precaution",
       severity: severityTier === "SEVERE" ? "critical" : "high",
-      priorityScore: severityTier === "SEVERE" ? 112 : severityTier === "VERY_POOR" ? 96 : 84,
+      priorityScore: resolveHighBurdenGeneralScore(severityTier),
       title:
         severityTier === "SEVERE"
           ? "Seal exterior gaps against Severe outdoor air"
@@ -209,11 +235,7 @@ function addVentilationRules(
   const sensitivityNote = hasSensitivity
     ? " Keep rooms accommodating children, older adults, or respiratory sensitivities especially protected from outdoor particulate drafts."
     : "";
-  const layoutSuffix = home?.hasBalconyOrTerrace
-    ? " Seal balcony and sliding-door seams cleanly."
-    : home?.crossVentilationSupport === "Cross-breeze windows"
-      ? " Open opposite windows briefly when outdoor air allows cross-breeze flushing."
-      : "";
+  const layoutSuffix = resolveLayoutVentilationSuffix(home);
 
   if (pref === "Windows usually open") {
     if (highBurden || ctx.airQualityState !== "FRESH") {
@@ -222,7 +244,7 @@ function addVentilationRules(
         ruleId: "indoor-ventilation-pause-open",
         category: "ventilation",
         severity: ctx.severityTier === "SEVERE" ? "critical" : "high",
-        priorityScore: ctx.severityTier === "SEVERE" ? 108 : hasSensitivity ? 94 : 89,
+        priorityScore: resolveVentilationOpenScore(ctx.severityTier, hasSensitivity),
         title: "Pause open-window cross-ventilation while outdoor air is burdened",
         guidance:
           `You confirmed windows are usually open, which can bring elevated outdoor particulates inside right now. Keep exterior windows shut until live CPCB conditions ease.${sensitivityNote}${layoutSuffix}`,

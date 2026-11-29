@@ -85,16 +85,20 @@ export function DailyPlanView({ routineOptions }: DailyPlanViewProps) {
         ) : data?.airQuality ? (
           <div className={styles.asideBody}>
             <div className={styles.aqiReadout}>
-              {data.airQuality.aqiStatus === "SEVERE_THRESHOLD_EXCEEDED" ? (
-                <Badge tone="error">Severe Threshold Exceeded</Badge>
-              ) : data.airQuality.aqi !== null ? (
-                <>
-                  <span className={styles.aqiNumber}>{data.airQuality.aqi}</span>
-                  <Badge tone="tertiary">{data.severityTier.replace("_", " ")}</Badge>
-                </>
-              ) : (
-                <Badge tone="neutral">AQI Unavailable</Badge>
-              )}
+              {(() => {
+                if (data.airQuality.aqiStatus === "SEVERE_THRESHOLD_EXCEEDED") {
+                  return <Badge tone="error">Severe Threshold Exceeded</Badge>;
+                }
+                if (data.airQuality.aqi !== null) {
+                  return (
+                    <>
+                      <span className={styles.aqiNumber}>{data.airQuality.aqi}</span>
+                      <Badge tone="tertiary">{data.severityTier.replace("_", " ")}</Badge>
+                    </>
+                  );
+                }
+                return <Badge tone="neutral">AQI Unavailable</Badge>;
+              })()}
             </div>
             {data.airQuality.station ? (
               <p className={styles.asideMeta}>

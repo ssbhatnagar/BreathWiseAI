@@ -539,7 +539,10 @@ export function LocationOnboardingView({
   };
 
   const handleContinueClick = () => {
-    if (shouldSyncSession && selectedLocation) {
+    if (!selectedLocation) {
+      return;
+    }
+    if (shouldSyncSession) {
       writeOnboardingLocationContext({
         location: selectedLocation,
         origin: locationOrigin,
@@ -548,10 +551,10 @@ export function LocationOnboardingView({
       });
     }
     setConfirmedNote(
-      `Location confirmed: ${formatLocationHeadline(selectedLocation!)}.`
+      `Location confirmed: ${formatLocationHeadline(selectedLocation)}.`
     );
     onContinue?.({
-      location: selectedLocation!,
+      location: selectedLocation,
       airQuality: effectiveAirQuality,
     });
   };

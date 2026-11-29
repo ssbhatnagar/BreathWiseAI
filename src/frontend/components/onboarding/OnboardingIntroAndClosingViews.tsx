@@ -99,6 +99,59 @@ export function OnboardingWelcomeView() {
   );
 }
 
+function resolveLocationSummaryLabel(
+  draft: ReturnType<typeof useOnboardingSession>["draft"],
+  selectedLocation: ReturnType<typeof useOnboardingSession>["selectedLocation"]
+): string {
+  if (draft.visualLocation?.city) {
+    return [draft.visualLocation.city, draft.visualLocation.state]
+      .filter(Boolean)
+      .join(", ");
+  }
+  if (selectedLocation) {
+    return "Precise GPS coordinates (active)";
+  }
+  return "Indian City Fallback (configure on Step 1)";
+}
+
+function formatDomainSummaryValue(params: {
+  skipped: boolean;
+  confirmedCount: number;
+  activePrefix: string;
+  editedOrConfirmed: readonly string[];
+  adaptiveNotes: readonly string[];
+  fallbackSummary: string;
+}): string {
+  if (params.skipped) {
+    return "Skipped — not used for personalized guidance";
+  }
+  if (params.confirmedCount > 0) {
+    return `${params.activePrefix}: ${[...params.editedOrConfirmed, ...params.adaptiveNotes].join(" · ")}`;
+  }
+  if (params.adaptiveNotes.length > 0) {
+    return params.adaptiveNotes.join(" · ");
+  }
+  return params.fallbackSummary;
+}
+
+const PREP_HEADING_BY_STATE = {
+  preparing: "Preparing tailored recommendations…",
+  ready: "Your recommendations are ready",
+  error: "Unable to complete preparation",
+} as const;
+
+const PREP_BADGE_BY_STATE = {
+  preparing: "In Progress",
+  ready: "Ready",
+  error: "Needs Attention",
+} as const;
+
+const PREP_STEP3_BY_STATE = {
+  preparing: "Generating Daily Routine, Home Protection & Sustainability choices…",
+  ready: "Recommendations prepared across all three pillars",
+  error: "Generation paused — you can retry immediately",
+} as const;
+
 /**
  * Screen 6 — Stitch Personalization Review UI summary with explicit non-measurement clarity metaphor.
  */
@@ -108,13 +161,7 @@ export function OnboardingReviewView() {
   const skippedSteps = session.skippedSteps;
   const [summaryConfirmed, setSummaryConfirmed] = useState(false);
   const screen = ONBOARDING_SCREENS["screen-6-review"];
-  const locationLabel = draft.visualLocation?.city
-    ? [draft.visualLocation.city, draft.visualLocation.state]
-        .filter(Boolean)
-        .join(", ")
-    : session.selectedLocation
-      ? "Precise GPS coordinates (active)"
-      : "Indian City Fallback (configure on Step 1)";
+  const locationLabel = resolveLocationSummaryLabel(draft, session.selectedLocation);
 
   const totalMembers =
     draft.childrenCount + draft.seniorsCount + draft.adultsCount;
@@ -457,13 +504,14 @@ export function OnboardingReviewView() {
         householdEntries.length,
         adaptiveHouseholdNotes.length > 0
       ),
-      value: skippedSteps.includes("household")
-        ? "Skipped — not used for personalized guidance"
-        : householdConfirmedCount > 0
-          ? `${formatActivePrefix(householdState)}: ${[...householdState.editedOrConfirmed, ...adaptiveHouseholdNotes].join(" · ")}`
-          : adaptiveHouseholdNotes.length > 0
-            ? adaptiveHouseholdNotes.join(" · ")
-            : `${totalMembers} members (${draft.childrenCount} children, ${draft.seniorsCount} seniors, ${draft.adultsCount} adults) · Sensitivities: ${sensitivitiesText}`,
+      value: formatDomainSummaryValue({
+        skipped: skippedSteps.includes("household"),
+        confirmedCount: householdConfirmedCount,
+        activePrefix: formatActivePrefix(householdState),
+        editedOrConfirmed: householdState.editedOrConfirmed,
+        adaptiveNotes: adaptiveHouseholdNotes,
+        fallbackSummary: `${totalMembers} members (${draft.childrenCount} children, ${draft.seniorsCount} seniors, ${draft.adultsCount} adults) · Sensitivities: ${sensitivitiesText}`,
+      }),
       defaultDetails: null as string | null,
       href: "/onboarding/household",
       action: "Edit",
@@ -477,13 +525,14 @@ export function OnboardingReviewView() {
         homeEntries.length,
         adaptiveHomeNotes.length > 0
       ),
-      value: skippedSteps.includes("home")
-        ? "Skipped — not used for personalized guidance"
-        : homeConfirmedCount > 0
-          ? `${formatActivePrefix(homeState)}: ${[...homeState.editedOrConfirmed, ...adaptiveHomeNotes].join(" · ")}`
-          : adaptiveHomeNotes.length > 0
-            ? adaptiveHomeNotes.join(" · ")
-            : `${draft.homeType} · ${draft.ventilationPreference} · ${draft.purifierStatus} · Sources: ${emissionsText}`,
+      value: formatDomainSummaryValue({
+        skipped: skippedSteps.includes("home"),
+        confirmedCount: homeConfirmedCount,
+        activePrefix: formatActivePrefix(homeState),
+        editedOrConfirmed: homeState.editedOrConfirmed,
+        adaptiveNotes: adaptiveHomeNotes,
+        fallbackSummary: `${draft.homeType} · ${draft.ventilationPreference} · ${draft.purifierStatus} · Sources: ${emissionsText}`,
+      }),
       defaultDetails: null as string | null,
       href: "/onboarding/home",
       action: "Edit",
@@ -497,13 +546,14 @@ export function OnboardingReviewView() {
         routineEntries.length,
         adaptiveRoutineNotes.length > 0
       ),
-      value: skippedSteps.includes("routine")
-        ? "Skipped — not used for personalized guidance"
-        : routineConfirmedCount > 0
-          ? `${formatActivePrefix(routineState)}: ${[...routineState.editedOrConfirmed, ...adaptiveRoutineNotes].join(" · ")}`
-          : adaptiveRoutineNotes.length > 0
-            ? adaptiveRoutineNotes.join(" · ")
-            : `${draft.commuteMode} · ${draft.departureWindow} · ${draft.workModality} · ${draft.outdoorHabit}`,
+      value: formatDomainSummaryValue({
+        skipped: skippedSteps.includes("routine"),
+        confirmedCount: routineConfirmedCount,
+        activePrefix: formatActivePrefix(routineState),
+        editedOrConfirmed: routineState.editedOrConfirmed,
+        adaptiveNotes: adaptiveRoutineNotes,
+        fallbackSummary: `${draft.commuteMode} · ${draft.departureWindow} · ${draft.workModality} · ${draft.outdoorHabit}`,
+      }),
       defaultDetails: null as string | null,
       href: "/onboarding/routine",
       action: "Edit",
@@ -686,18 +736,10 @@ export function OnboardingCompletionView() {
         <div className={styles.card}>
           <div className={styles.sectionHeader}>
             <h2 className={styles.sectionTitle}>
-              {effectivePrepState === "preparing"
-                ? "Preparing tailored recommendations…"
-                : effectivePrepState === "ready"
-                  ? "Your recommendations are ready"
-                  : "Unable to complete preparation"}
+              {PREP_HEADING_BY_STATE[effectivePrepState]}
             </h2>
             <span className={styles.pillAccent}>
-              {effectivePrepState === "preparing"
-                ? "In Progress"
-                : effectivePrepState === "ready"
-                  ? "Ready"
-                  : "Needs Attention"}
+              {PREP_BADGE_BY_STATE[effectivePrepState]}
             </span>
           </div>
 
@@ -720,13 +762,7 @@ export function OnboardingCompletionView() {
                   effectivePrepState === "ready" ? styles.prepDotActive : ""
                 }`}
               />
-              <span>
-                {effectivePrepState === "preparing"
-                  ? "Generating Daily Routine, Home Protection & Sustainability choices…"
-                  : effectivePrepState === "ready"
-                    ? "Recommendations prepared across all three pillars"
-                    : "Generation paused — you can retry immediately"}
-              </span>
+              <span>{PREP_STEP3_BY_STATE[effectivePrepState]}</span>
             </div>
           </div>
 

@@ -24,6 +24,17 @@ const PILLAR_LABELS: Record<PillarKey, string> = {
   p3: "P3 · Sustainable Alternative",
 };
 
+const FINAL_PRIORITY_CLASSES: Record<"high" | "recommended" | "optional", string> = {
+  high: styles.priorityHigh,
+  recommended: styles.priorityRecommended,
+  optional: styles.priorityOptional,
+};
+
+function formatFinalPriorityLabel(priority: string): string {
+  if (priority === "high") return "high";
+  return priority === "optional" ? "optional" : "recommended";
+}
+
 /**
  * Screen 6 — Read-Only Bright Final Personalized Report.
  * Displays a verified report-generated confirmation ONLY after successful Stage 2 Gemini generation
@@ -204,203 +215,215 @@ export function FinalPlanWorkspace() {
           </div>
         </section>
 
-        {!clientHydrated ? (
-          <div className={styles.panelCard} aria-live="polite">
-            <h2 className={styles.sectionHeading}>Loading your report…</h2>
-          </div>
-        ) : !bundle ? (
-          <div className={styles.panelCard}>
-            <h2 className={styles.sectionHeading}>
-              No recommendations prepared yet
-            </h2>
-            <p className={styles.contextText}>
-              Complete your onboarding profile and prepare your three-pillar recommendations first.
-            </p>
-            <div className={styles.toolbarActions}>
-              <Link href={ROUTES.ONBOARDING_LOCATION} className={styles.primaryBtn}>
-                Start Guided Setup →
-              </Link>
-              <Link href={ROUTES.ONBOARDING_COMPLETION} className={styles.secondaryBtn}>
-                Generating Your Personal Report →
-              </Link>
-            </div>
-          </div>
-        ) : totalSelectedCount === 0 ? (
-          <div className={styles.panelCard}>
-            <h2 className={styles.sectionHeading}>
-              No recommendations selected
-            </h2>
-            <p className={styles.contextText}>
-              Your final report only includes recommendations selected in the workspace — no pillar is forced in automatically. Return to the recommendation workspace to select one or more actions.
-            </p>
-            <div className={styles.toolbarActions}>
-              <Link href={ROUTES.RECOMMENDATIONS} className={styles.primaryBtn}>
-                ← Choose Recommendations
-              </Link>
-            </div>
-          </div>
-        ) : generating ? (
-          <div className={styles.panelCard} aria-live="polite">
-            <h2 className={styles.sectionHeading}>
-              Finalizing your personalized air-quality action plan…
-            </h2>
-            <p className={styles.contextText}>
-              Organizing {totalSelectedCount} selected recommendations without dropping or altering your selections.
-            </p>
-          </div>
-        ) : (
-          <>
-            {errorReason ? (
-              <div className={styles.errorBanner} role="alert">
-                <strong>Unable to complete final report:</strong> {errorReason}{" "}
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  onClick={() => void runStageTwoOptimization(true)}
-                >
-                  Retry Final Plan
-                </button>
+        {(() => {
+          if (!clientHydrated) {
+            return (
+              <div className={styles.panelCard} aria-live="polite">
+                <h2 className={styles.sectionHeading}>Loading your report…</h2>
               </div>
-            ) : null}
+            );
+          }
 
-            {reportIsReady && report ? (
-              <>
-                <section
-                  aria-label="Report Ready Confirmation"
-                  role="status"
-                  className={styles.successConfirmationBanner}
-                >
-                  <div className={styles.successStatusRow}>
-                    <span className={styles.successStatusBadge}>
-                      {report.mode === "ai_enhanced"
-                        ? "Generated · Ready"
-                        : "Rule-Based Fallback · Ready"}
-                    </span>
-                    <span className={styles.categoryTag}>
-                      {report.prioritizedActions.length} prioritized actions
-                    </span>
-                  </div>
-                  <h2 className={styles.successHeadline}>
-                    Your Personal Air Quality Action Plan Is Ready!
-                  </h2>
-                  <p className={styles.successSubtext}>
-                    Your recommendations have been personalized using your household, home and daily routine information.
-                  </p>
-                </section>
-
-                <div className={styles.noticeCard} role="note">
-                  <strong>Exposure &amp; Emissions Clarity:</strong>{" "}
-                  {report.environmentVsEmissionsNotice}
-                  {report.emptyPillarNotice ? ` ${report.emptyPillarNotice}` : ""}
+          if (!bundle) {
+            return (
+              <div className={styles.panelCard}>
+                <h2 className={styles.sectionHeading}>
+                  No recommendations prepared yet
+                </h2>
+                <p className={styles.contextText}>
+                  Complete your onboarding profile and prepare your three-pillar recommendations first.
+                </p>
+                <div className={styles.toolbarActions}>
+                  <Link href={ROUTES.ONBOARDING_LOCATION} className={styles.primaryBtn}>
+                    Start Guided Setup →
+                  </Link>
+                  <Link href={ROUTES.ONBOARDING_COMPLETION} className={styles.secondaryBtn}>
+                    Generating Your Personal Report →
+                  </Link>
                 </div>
+              </div>
+            );
+          }
 
-                {report.conflictNotes && report.conflictNotes.length > 0 ? (
+          if (totalSelectedCount === 0) {
+            return (
+              <div className={styles.panelCard}>
+                <h2 className={styles.sectionHeading}>
+                  No recommendations selected
+                </h2>
+                <p className={styles.contextText}>
+                  Your final report only includes recommendations selected in the workspace — no pillar is forced in automatically. Return to the recommendation workspace to select one or more actions.
+                </p>
+                <div className={styles.toolbarActions}>
+                  <Link href={ROUTES.RECOMMENDATIONS} className={styles.primaryBtn}>
+                    ← Choose Recommendations
+                  </Link>
+                </div>
+              </div>
+            );
+          }
+
+          if (generating) {
+            return (
+              <div className={styles.panelCard} aria-live="polite">
+                <h2 className={styles.sectionHeading}>
+                  Finalizing your personalized air-quality action plan…
+                </h2>
+                <p className={styles.contextText}>
+                  Organizing {totalSelectedCount} selected recommendations without dropping or altering your selections.
+                </p>
+              </div>
+            );
+          }
+
+          return (
+            <>
+              {errorReason ? (
+                <div className={styles.errorBanner} role="alert">
+                  <strong>Unable to complete final report:</strong> {errorReason}{" "}
+                  <button
+                    type="button"
+                    className={styles.secondaryBtn}
+                    onClick={() => void runStageTwoOptimization(true)}
+                  >
+                    Retry Final Plan
+                  </button>
+                </div>
+              ) : null}
+
+              {reportIsReady && report ? (
+                <>
+                  <section
+                    aria-label="Report Ready Confirmation"
+                    role="status"
+                    className={styles.successConfirmationBanner}
+                  >
+                    <div className={styles.successStatusRow}>
+                      <span className={styles.successStatusBadge}>
+                        {report.mode === "ai_enhanced"
+                          ? "Generated · Ready"
+                          : "Rule-Based Fallback · Ready"}
+                      </span>
+                      <span className={styles.categoryTag}>
+                        {report.prioritizedActions.length} prioritized actions
+                      </span>
+                    </div>
+                    <h2 className={styles.successHeadline}>
+                      Your Personal Air Quality Action Plan Is Ready!
+                    </h2>
+                    <p className={styles.successSubtext}>
+                      Your recommendations have been personalized using your household, home and daily routine information.
+                    </p>
+                  </section>
+
                   <div className={styles.noticeCard} role="note">
-                    <strong>Conflict &amp; Safety Notes:</strong>{" "}
-                    {report.conflictNotes.join(" · ")}
+                    <strong>Exposure &amp; Emissions Clarity:</strong>{" "}
+                    {report.environmentVsEmissionsNotice}
+                    {report.emptyPillarNotice ? ` ${report.emptyPillarNotice}` : ""}
                   </div>
-                ) : null}
 
-                {report.dailySchedule.length > 0 ? (
-                  <section aria-label="Suggested Daily Flow" className={styles.panelCard}>
-                    <h2 className={styles.sectionHeading}>Suggested Daily Flow</h2>
-                    <div className={styles.scheduleGrid}>
-                      {report.dailySchedule.map((slot) => (
-                        <div key={slot.slotId} className={styles.scheduleCard}>
-                          <span className={styles.contextEyebrow}>
-                            {slot.timeWindow} · {slot.label}
-                          </span>
-                          <ul className={styles.scheduleList}>
-                            {slot.actions.map((act, idx) => (
-                              <li key={idx}>{act}</li>
-                            ))}
-                          </ul>
-                        </div>
+                  {report.conflictNotes && report.conflictNotes.length > 0 ? (
+                    <div className={styles.noticeCard} role="note">
+                      <strong>Conflict &amp; Safety Notes:</strong>{" "}
+                      {report.conflictNotes.join(" · ")}
+                    </div>
+                  ) : null}
+
+                  {report.dailySchedule.length > 0 ? (
+                    <section aria-label="Suggested Daily Flow" className={styles.panelCard}>
+                      <h2 className={styles.sectionHeading}>Suggested Daily Flow</h2>
+                      <div className={styles.scheduleGrid}>
+                        {report.dailySchedule.map((slot) => (
+                          <div key={slot.slotId} className={styles.scheduleCard}>
+                            <span className={styles.contextEyebrow}>
+                              {slot.timeWindow} · {slot.label}
+                            </span>
+                            <ul className={styles.scheduleList}>
+                              {slot.actions.map((act, idx) => (
+                                <li key={idx}>{act}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+
+                  <section
+                    aria-label="Prioritized Final Action Report"
+                    className={styles.panelCard}
+                  >
+                    <div className={styles.sectionHeadingRow}>
+                      <h2 className={styles.sectionHeading}>
+                        Prioritized Action Plan ({report.prioritizedActions.length})
+                      </h2>
+                      <span className={styles.selectionCounter}>Read-Only Summary</span>
+                    </div>
+
+                    <div className={styles.cardGrid}>
+                      {report.prioritizedActions.map((actionItem, index) => (
+                        <article key={actionItem.id} className={styles.hybridCard}>
+                          <div className={styles.cardBody}>
+                            <div className={styles.tagRow}>
+                              <span
+                                className={`${styles.priorityTag} ${FINAL_PRIORITY_CLASSES[actionItem.priority]}`}
+                              >
+                                #{index + 1} · {formatFinalPriorityLabel(actionItem.priority)}
+                              </span>
+                              <span className={styles.categoryTag}>
+                                {PILLAR_LABELS[actionItem.pillar]}
+                              </span>
+                              {actionItem.timingOrFrequency ? (
+                                <span className={styles.categoryTag}>
+                                  {actionItem.timingOrFrequency}
+                                </span>
+                              ) : null}
+                              {actionItem.memberNames &&
+                              actionItem.memberNames.length > 0 ? (
+                                <span className={styles.categoryTag}>
+                                  For: {actionItem.memberNames.join(", ")}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            <h3 className={styles.cardTitle}>{actionItem.title}</h3>
+                            <p className={styles.cardDescription}>{actionItem.action}</p>
+
+                            <p className={styles.compactWhyLine}>
+                              <strong>Why it fits:</strong> {actionItem.whyItFitsYou}
+                            </p>
+                            <p className={styles.nextStepLine}>
+                              Next step: {actionItem.nextStep}
+                            </p>
+                            {actionItem.limitationOrCondition ? (
+                              <p className={styles.limitNote}>
+                                Condition: {actionItem.limitationOrCondition}
+                              </p>
+                            ) : null}
+                          </div>
+                        </article>
                       ))}
                     </div>
                   </section>
-                ) : null}
 
-                <section
-                  aria-label="Prioritized Final Action Report"
-                  className={styles.panelCard}
-                >
-                  <div className={styles.sectionHeadingRow}>
-                    <h2 className={styles.sectionHeading}>
-                      Prioritized Action Plan ({report.prioritizedActions.length})
-                    </h2>
-                    <span className={styles.selectionCounter}>Read-Only Summary</span>
-                  </div>
-
-                  <div className={styles.cardGrid}>
-                    {report.prioritizedActions.map((actionItem, index) => (
-                      <article key={actionItem.id} className={styles.hybridCard}>
-                        <div className={styles.cardBody}>
-                          <div className={styles.tagRow}>
-                            <span
-                              className={`${styles.priorityTag} ${
-                                actionItem.priority === "high"
-                                  ? styles.priorityHigh
-                                  : actionItem.priority === "optional"
-                                    ? styles.priorityOptional
-                                    : styles.priorityRecommended
-                              }`}
-                            >
-                              #{index + 1} · {actionItem.priority}
-                            </span>
-                            <span className={styles.categoryTag}>
-                              {PILLAR_LABELS[actionItem.pillar]}
-                            </span>
-                            {actionItem.timingOrFrequency ? (
-                              <span className={styles.categoryTag}>
-                                {actionItem.timingOrFrequency}
-                              </span>
-                            ) : null}
-                            {actionItem.memberNames &&
-                            actionItem.memberNames.length > 0 ? (
-                              <span className={styles.categoryTag}>
-                                For: {actionItem.memberNames.join(", ")}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          <h3 className={styles.cardTitle}>{actionItem.title}</h3>
-                          <p className={styles.cardDescription}>{actionItem.action}</p>
-
-                          <p className={styles.compactWhyLine}>
-                            <strong>Why it fits:</strong> {actionItem.whyItFitsYou}
-                          </p>
-                          <p className={styles.nextStepLine}>
-                            Next step: {actionItem.nextStep}
-                          </p>
-                          {actionItem.limitationOrCondition ? (
-                            <p className={styles.limitNote}>
-                              Condition: {actionItem.limitationOrCondition}
-                            </p>
-                          ) : null}
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </section>
-
-                <footer className={styles.bottomNavFooter}>
-                  <Link href={ROUTES.RECOMMENDATIONS} className={styles.secondaryBtn}>
-                    ← Change Selections in Recommendations Workspace
-                  </Link>
-                  <button
-                    type="button"
-                    className={styles.primaryBtn}
-                    disabled={generating || totalSelectedCount === 0}
-                    onClick={() => void runStageTwoOptimization(true)}
-                  >
-                    Regenerate Final Plan
-                  </button>
-                </footer>
-              </>
-            ) : null}
-          </>
-        )}
+                  <footer className={styles.bottomNavFooter}>
+                    <Link href={ROUTES.RECOMMENDATIONS} className={styles.secondaryBtn}>
+                      ← Change Selections in Recommendations Workspace
+                    </Link>
+                    <button
+                      type="button"
+                      className={styles.primaryBtn}
+                      disabled={generating || totalSelectedCount === 0}
+                      onClick={() => void runStageTwoOptimization(true)}
+                    >
+                      Regenerate Final Plan
+                    </button>
+                  </footer>
+                </>
+              ) : null}
+            </>
+          );
+        })()}
       </div>
     </div>
   );

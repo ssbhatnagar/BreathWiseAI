@@ -140,10 +140,14 @@ export function OnboardingHouseholdView() {
     if (household.members.length >= MAX_HOUSEHOLD_MEMBERS) {
       return;
     }
+    const uniqueSuffix =
+      typeof globalThis.crypto?.randomUUID === "function"
+        ? globalThis.crypto.randomUUID().slice(0, 8)
+        : String(household.members.length + 1);
     dispatch(
       householdSlice.actions.addHouseholdMemberTop({
         ageGroup,
-        id: `member-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `member-${Date.now()}-${uniqueSuffix}`,
       })
     );
   }
@@ -290,7 +294,12 @@ export function OnboardingHouseholdView() {
                       Sensitivities for {member.name.trim() || "this member"}
                     </span>
                     <div className={styles.chipGroup}>
-                      {SENSITIVITY_OPTIONS.map((sens) => {
+                      {(member.ageGroup === "child"
+                        ? SENSITIVITY_OPTIONS.filter(
+                            (opt) => opt !== "Pregnancy Care"
+                          )
+                        : SENSITIVITY_OPTIONS
+                      ).map((sens) => {
                         const active = member.sensitivities.includes(sens);
                         return (
                           <button
@@ -724,13 +733,15 @@ export function OnboardingRoutineView() {
       activeCategories.includes("Homemaker") ||
       activeCategories.includes("Retired"));
 
-  const commuteTitle =
+  let commuteTitle = "Office Commute Travel";
+  if (
     activeCategories.includes("Office Worker") &&
     activeCategories.includes("Student")
-      ? "Office & Student Commute Travel"
-      : activeCategories.includes("Student")
-        ? "Student Campus Travel"
-        : "Office Commute Travel";
+  ) {
+    commuteTitle = "Office & Student Commute Travel";
+  } else if (activeCategories.includes("Student")) {
+    commuteTitle = "Student Campus Travel";
+  }
 
   return (
     <OnboardingScreenLayout

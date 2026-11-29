@@ -821,12 +821,12 @@ export function getSelectedRecommendationsForPillar(
 ): SelectedPillarRecommendationInput[] {
   const bundle = session.pillarBundle;
   if (!bundle) return [];
-  const list =
-    pillar === "p1"
-      ? bundle.p1Recommendations
-      : pillar === "p2"
-        ? bundle.p2Recommendations
-        : bundle.p3Recommendations;
+  const listByPillar: Record<PillarKey, typeof bundle.p1Recommendations> = {
+    p1: bundle.p1Recommendations,
+    p2: bundle.p2Recommendations,
+    p3: bundle.p3Recommendations,
+  };
+  const list = listByPillar[pillar];
   const selectedSet = new Set(session.selectedPillarIds[pillar]);
   return list
     .filter((item) => selectedSet.has(item.id))

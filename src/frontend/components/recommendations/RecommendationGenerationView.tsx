@@ -84,6 +84,7 @@ export function RecommendationGenerationView() {
 
   const isMountedRef = useRef(true);
   const generatedThisVisitRef = useRef(false);
+  const attemptIdRef = useRef(0);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -93,58 +94,67 @@ export function RecommendationGenerationView() {
   }, []);
 
   const triggerStageOne = useCallback(async () => {
-    const state = appStore.getState();
-    const fingerprint = computeProfileFingerprintFromRedux(state);
+    const attemptId = ++attemptIdRef.current;
 
-    if (
-      isCompleteBundle(state.recommendationBundle.pillarBundle) &&
-      state.recommendationBundle.bundleFingerprint === fingerprint
-    ) {
-      if (isMountedRef.current) {
-        setActivePhase(3);
-        setStatus("ready");
+    try {
+      const state = appStore.getState();
+      const fingerprint = computeProfileFingerprintFromRedux(state);
+
+      if (
+        isCompleteBundle(state.recommendationBundle.pillarBundle) &&
+        state.recommendationBundle.bundleFingerprint === fingerprint
+      ) {
+        if (isMountedRef.current) {
+          setActivePhase(3);
+          setStatus("ready");
+        }
+        return;
       }
-      return;
-    }
 
-    generatedThisVisitRef.current = true;
-    if (isMountedRef.current) {
+      generatedThisVisitRef.current = true;
       setStatus("generating");
       setActivePhase(0);
       setErrorReason(null);
-    }
 
-    const profile = buildConfirmedRoutineProfileInputFromRedux(state);
-    const outcome = await fetchCoordinatedPillarBundle({
-      location: state.location.selectedLocation,
-      profile,
-      droppedKeys: state.recommendationSelection.droppedKeys,
-      regenerateTarget: "all",
-    });
-
-    if (!isMountedRef.current) {
-      return;
-    }
-
-    if (!outcome.ok || !isCompleteBundle(outcome.data)) {
-      setStatus("error");
-      setErrorReason(
-        !outcome.ok
-          ? outcome.reason
-          : "Received incomplete recommendation data. Please try again."
-      );
-      return;
-    }
-
-    dispatch(
-      SET_COORDINATED_BUNDLE({
-        bundle: outcome.data,
-        fingerprint,
+      const profile = buildConfirmedRoutineProfileInputFromRedux(state);
+      const outcome = await fetchCoordinatedPillarBundle({
+        location: state.location.selectedLocation,
+        profile,
+        droppedKeys: state.recommendationSelection.droppedKeys,
         regenerateTarget: "all",
-      })
-    );
-    setActivePhase(3);
-    setStatus("ready");
+      });
+
+      if (!isMountedRef.current || attemptId !== attemptIdRef.current) {
+        return;
+      }
+
+      if (!outcome.ok || !isCompleteBundle(outcome.data)) {
+        setStatus("error");
+        setErrorReason(
+          !outcome.ok
+            ? outcome.reason
+            : "Received incomplete recommendation data. Please try again."
+        );
+        return;
+      }
+
+      dispatch(
+        SET_COORDINATED_BUNDLE({
+          bundle: outcome.data,
+          fingerprint,
+          regenerateTarget: "all",
+        })
+      );
+      setActivePhase(3);
+      setStatus("ready");
+    } catch {
+      if (isMountedRef.current && attemptId === attemptIdRef.current) {
+        setStatus("error");
+        setErrorReason(
+          "Unable to start recommendation preparation right now. Please retry."
+        );
+      }
+    }
   }, [dispatch]);
 
   const alreadyReady =
@@ -152,7 +162,12 @@ export function RecommendationGenerationView() {
     isCompleteBundle(existingBundle) &&
     storedFingerprint === computeProfileFingerprintFromRedux(appStore.getState());
 
-  const effectiveStatus = alreadyReady ? "ready" : status;
+  let effectiveStatus = status;
+  if (alreadyReady) {
+    effectiveStatus = "ready";
+  } else if (clientHydrated && status === "waiting_hydration") {
+    effectiveStatus = "generating";
+  }
   const effectivePhase = alreadyReady ? 3 : activePhase;
 
   useEffect(() => {
@@ -160,12 +175,16 @@ export function RecommendationGenerationView() {
       return;
     }
 
-    // Do NOT pass an AbortSignal tied to StrictMode cleanup so the shared deduped request completes.
-    const timer = setTimeout(() => {
-      void triggerStageOne();
-    }, 0);
-    return () => clearTimeout(timer);
-    // Run only when hydration completes.
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        void triggerStageOne();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // StrictMode remounts reuse the deduplicated Stage 1 request safely.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientHydrated, alreadyReady]);
 
@@ -235,25 +254,22 @@ export function RecommendationGenerationView() {
                 (effectiveStatus === "generating" && effectivePhase > index);
               const isActive =
                 effectiveStatus === "generating" && effectivePhase === index;
-              const statusText =
-                effectiveStatus === "error"
-                  ? "Paused"
-                  : isDone
-                    ? "Ready ✓"
-                    : isActive
-                      ? "Preparing…"
-                      : "Queued";
+              let statusText = "Queued";
+              let cardStateClass = "";
+              if (effectiveStatus === "error") {
+                statusText = "Paused";
+              } else if (isDone) {
+                statusText = "Ready ✓";
+                cardStateClass = styles.pillarProgressDone;
+              } else if (isActive) {
+                statusText = "Preparing…";
+                cardStateClass = styles.pillarProgressActive;
+              }
 
               return (
                 <article
                   key={pillar.key}
-                  className={`${styles.pillarProgressCard} ${
-                    isDone
-                      ? styles.pillarProgressDone
-                      : isActive
-                        ? styles.pillarProgressActive
-                        : ""
-                  }`}
+                  className={`${styles.pillarProgressCard} ${cardStateClass}`}
                 >
                   <div className={styles.contextSummary}>
                     <h2 className={styles.cardTitle}>{pillar.title}</h2>
